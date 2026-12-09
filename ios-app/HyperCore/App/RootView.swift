@@ -276,45 +276,7 @@ struct RootView: View {
                 checkNasSaves()
             }
         }
-        .task {
-            // the sources the user added are listed again at launch (the cached list shows at once)
-            if !sources.sources.isEmpty { lastRefreshAll = Date(); sources.refreshAll() }
-            // the saves: a session ends by quitting the app, so « after the game » is the next launch: a snapshot of every save that changed,
-            // the legacy full copies deduplicated, the retention applied (System/Storage.swift, `Saves.launchMaintenance`)
-            if !ExportedGame.isPlayer {
-                Task {
-                    try? await Task.sleep(nanoseconds: 3_000_000_000)
-                    guard !chain.running, shelf.playing == nil else { return }
-                    Saves.launchMaintenance(titleIDs: Saves.knownTitleIDs()) { chain.running || shelf.playing != nil }
-                }
-            }
-            // a while after launch, once the Library is read and nothing is building: the upstream tables' daily pass
-            Task {
-                try? await Task.sleep(nanoseconds: 30_000_000_000)
-                autoRefreshUpstreamTables()
-                AutoSaveSync.syncPendingSavesIfEnabled(library: library, chain: chain)
-                checkNasSaves()
-            }
-            // `-simulateShortcut library|build|settings|refresh`: sends the event the keyboard shortcut would (the simulator cannot press ⌘)
-            let args = ProcessInfo.processInfo.arguments
-            if let i = args.firstIndex(of: "-simulateShortcut"), i + 1 < args.count {
-                try? await Task.sleep(nanoseconds: 1_500_000_000)
-                switch args[i + 1] {
-                case "library": AppActions.events.send(.tab(.library))
-                case "build": AppActions.events.send(.tab(.build))
-                case "settings": AppActions.events.send(.tab(.settings))
-                case "refresh": AppActions.events.send(.refreshSources)
-                default: break
-                }
-            }
-            // `-debugPlayer`: opens the game screen on a made-up game (no build, no boot), to look at the pad, the boot overlay and the external display
-            if GameScreenController.debugPlayer, shelf.playing == nil {
-                shelf.playing = GameEntry(id: "0100DEB000000000", name: "Jeu de démonstration", icon: nil, built: true, flags: 0)
-            }
-            // « Appliquer et quitter » (Overlay C): wait until the initial library scan completes
-            // so `library.games` is populated before consuming the single-use relaunch marker.
-            await consumePendingRelaunchIfReady()
-        }
+        .task { await launchTasks() }
         .onChange(of: library.hasLoaded) { _, loaded in
             if loaded {
                 Task { await consumePendingRelaunchIfReady() }
@@ -325,6 +287,71 @@ struct RootView: View {
         .environmentObject(sources)
         .environmentObject(queue)
         .environmentObject(shelf)
+    }
+
+    /// Everything the app does once at launch, split out of `body` so the compiler checks the
+    /// `.task` closure and each launch step as separate expressions.  The order is unchanged:
+    /// relist sources, spawn the two delayed tasks, handle the simulator/debug arguments, then
+    /// consume the single-use relaunch marker once the library scan is done.
+    @MainActor
+    private func launchTasks() async {
+        // the sources the user added are listed again at launch (the cached list shows at once)
+        if !sources.sources.isEmpty { lastRefreshAll = Date(); sources.refreshAll() }
+        scheduleLaunchMaintenance()
+        scheduleUpstreamTablesRefresh()
+        await simulateShortcutIfRequested()
+        setupDebugPlayerIfRequested()
+        // « Appliquer et quitter » (Overlay C): wait until the initial library scan completes
+        // so `library.games` is populated before consuming the single-use relaunch marker.
+        await consumePendingRelaunchIfReady()
+    }
+
+    /// The saves: a session ends by quitting the app, so « after the game » is the next launch: a snapshot of every save that changed,
+    /// the legacy full copies deduplicated, the retention applied (System/Storage.swift, `Saves.launchMaintenance`).
+    @MainActor
+    private func scheduleLaunchMaintenance() {
+        if !ExportedGame.isPlayer {
+            Task {
+                try? await Task.sleep(nanoseconds: 3_000_000_000)
+                guard !chain.running, shelf.playing == nil else { return }
+                Saves.launchMaintenance(titleIDs: Saves.knownTitleIDs()) { chain.running || shelf.playing != nil }
+            }
+        }
+    }
+
+    /// A while after launch, once the Library is read and nothing is building: the upstream tables' daily pass.
+    @MainActor
+    private func scheduleUpstreamTablesRefresh() {
+        Task {
+            try? await Task.sleep(nanoseconds: 30_000_000_000)
+            autoRefreshUpstreamTables()
+            AutoSaveSync.syncPendingSavesIfEnabled(library: library, chain: chain)
+            checkNasSaves()
+        }
+    }
+
+    /// `-simulateShortcut library|build|settings|refresh`: sends the event the keyboard shortcut would (the simulator cannot press ⌘).
+    @MainActor
+    private func simulateShortcutIfRequested() async {
+        let args = ProcessInfo.processInfo.arguments
+        if let i = args.firstIndex(of: "-simulateShortcut"), i + 1 < args.count {
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            switch args[i + 1] {
+            case "library": AppActions.events.send(.tab(.library))
+            case "build": AppActions.events.send(.tab(.build))
+            case "settings": AppActions.events.send(.tab(.settings))
+            case "refresh": AppActions.events.send(.refreshSources)
+            default: break
+            }
+        }
+    }
+
+    /// `-debugPlayer`: opens the game screen on a made-up game (no build, no boot), to look at the pad, the boot overlay and the external display.
+    @MainActor
+    private func setupDebugPlayerIfRequested() {
+        if GameScreenController.debugPlayer, shelf.playing == nil {
+            shelf.playing = GameEntry(id: "0100DEB000000000", name: "Jeu de démonstration", icon: nil, built: true, flags: 0)
+        }
     }
 
     /// Consumes `gameapp.relaunch-once` at most once per app open, only after `library.games` has loaded.
