@@ -75,7 +75,7 @@ struct SaveTimelineView: View {
 
     var body: some View {
         NavigationStack {
-            timelineProfileAlerts(timelineSaveAlerts(
+            timelineProfileAlerts(for: timelineSaveAlerts(for:
                 ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     summary

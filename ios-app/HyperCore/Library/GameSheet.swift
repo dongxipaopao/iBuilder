@@ -83,7 +83,7 @@ struct GameSheet: View {
 
     var body: some View {
         let palette = CoverPalette.forItem(name: item.name, iconData: item.icon)
-        return saveAlerts(sheetContent(palette: palette))
+        return saveAlerts(for: sheetContent(palette: palette))
             .sheet(isPresented: $showRemoteBackups, onDismiss: { remoteBackupsTask?.cancel(); remoteBackupsTask = nil }) {
                 RemoteSaveBackupsSheet(
                     gameName: item.name,
