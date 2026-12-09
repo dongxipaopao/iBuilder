@@ -79,6 +79,7 @@ final class UploadStore: ObservableObject {
             case .sftp: return s.sftp?.isComplete == true && s.sftp?.hostKey.isEmpty == false && SFTPSecrets.hasSecret(source: s.id)
             case .folder: return s.bookmark != nil
             case .lan: return false
+            case .webdav: return false
             }
         }
     }
@@ -175,6 +176,7 @@ final class UploadStore: ObservableObject {
                 case .sftp: where_ = try Self.sendSFTP(local, src: src, parts: parts, cancel: flag, progress: report)
                 case .folder: where_ = try Self.sendFolder(local, src: src, parts: parts, cancel: flag, progress: report)
                 case .lan: throw SourceError(text: String(localized: "un serveur du réseau local ne reçoit rien"))
+                case .webdav: throw SourceError(text: String(localized: "un serveur WebDAV ne reçoit rien"))
                 }
                 if let sidecar { SaveSidecar.send(sidecar, tree: tree, src: src, cancel: flag) }
                 outcome = UploadResult(key: key, ok: true, text: String(localized: "Envoyé : \(name) → \(src.name) (\(where_))."))
@@ -553,6 +555,8 @@ enum SourceRemoteFiles {
                     }
                 case .lan:
                     continue
+                case .webdav:
+                    continue
                 }
             }
             return AutoSaveSyncLogic.newestBackupFirst(collected, nameOf: \.name)
@@ -600,6 +604,8 @@ enum SourceRemoteFiles {
                         }
                     }
                 case .lan:
+                    continue
+                case .webdav:
                     continue
                 }
             }
@@ -664,6 +670,22 @@ enum SourceRemoteFiles {
                     return .failure(SourceError(text: coordError.localizedDescription))
                 }
                 return copyResult
+            case .webdav:
+                guard let cfg = src.webdav, cfg.isComplete,
+                      let password = WebDAVSecrets.get(source: src.id, field: "password") else {
+                    return .failure(SourceError(text: String(localized: "Identifiants WebDAV manquants.")))
+                }
+                let rc = cancel.bridgingToCore(partPath: localURL.path, total: file.size, progress: progress) { flag in
+                    WebDAV.download(cfg, password: password, remote: file.remotePath, part: localURL.path, cancel: flag)
+                }
+                guard rc == 0 else {
+                    try? fm.removeItem(at: localURL)
+                    if rc == SFTP.cancelled { return .failure(SourceError(text: SourceError.cancelledText)) }
+                    let msg = WebDAV.takeDownloadError(forPart: localURL.path) ?? ""
+                    return .failure(SourceError(text: msg.isEmpty ? String(localized: "Téléchargement impossible.") : msg))
+                }
+                progress?(file.size, file.size)
+                return .success(localURL)
             case .lan:
                 return .failure(SourceError(text: String(localized: "Source LAN en lecture seule.")))
             }
