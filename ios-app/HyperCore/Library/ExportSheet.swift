@@ -18,6 +18,8 @@ struct ExportSheet: View {
     @State private var entitlements = ExportEntitlements()
     @State private var identity = ExportSettings.identityPresent
     @State private var confirmBig = false
+    /// a WebDAV send target is not sent to at once: its destination folder is picked on the server first
+    @State private var webdavPick: GameSource?
     @State private var didDefault = false
     @State private var didDefaultShaders = false
     @State private var didDefaultRomfs = false
@@ -94,6 +96,13 @@ struct ExportSheet: View {
             Button("Annuler", role: .cancel) { }
         } message: {
             Text("L'IPA fera environ \(byteText(totals.total)) et l'export en écrit jusqu'à \(byteText(totals.needed)) en comptant les fichiers temporaires.")
+        }
+        .sheet(item: $webdavPick) { src in
+            if let url = export.result {
+                WebDAVFolderPicker(source: src) { folder in
+                    uploads.upload(file: url, kind: .export, title: url.lastPathComponent, to: src.id, webdavFolder: folder)
+                }
+            }
         }
         .interactiveDismissDisabled(export.running)
     }
@@ -721,11 +730,12 @@ struct ExportSheet: View {
 
                     if uploads.targets.count == 1, let target = uploads.targets.first {
                         Button {
-                            uploads.upload(file: url, kind: .export, title: url.lastPathComponent, to: target.id)
+                            if target.kind == .webdav { webdavPick = target }
+                            else { uploads.upload(file: url, kind: .export, title: url.lastPathComponent, to: target.id) }
                         } label: {
                             HStack(spacing: 6) {
                                 Image(systemName: "icloud.and.arrow.up").font(.system(size: 13, weight: .semibold))
-                                Text("NAS").font(Theme.body(13, .semibold)).lineLimit(1).minimumScaleFactor(0.75)
+                                Text("Envoyer").font(Theme.body(13, .semibold)).lineLimit(1).minimumScaleFactor(0.75)
                             }
                             .foregroundStyle(Theme.text)
                             .frame(maxWidth: .infinity)
@@ -740,13 +750,14 @@ struct ExportSheet: View {
                         Menu {
                             ForEach(uploads.targets) { target in
                                 Button(target.name) {
-                                    uploads.upload(file: url, kind: .export, title: url.lastPathComponent, to: target.id)
+                                    if target.kind == .webdav { webdavPick = target }
+                                    else { uploads.upload(file: url, kind: .export, title: url.lastPathComponent, to: target.id) }
                                 }
                             }
                         } label: {
                             HStack(spacing: 6) {
                                 Image(systemName: "icloud.and.arrow.up").font(.system(size: 13, weight: .semibold))
-                                Text("NAS").font(Theme.body(13, .semibold)).lineLimit(1).minimumScaleFactor(0.75)
+                                Text("Envoyer").font(Theme.body(13, .semibold)).lineLimit(1).minimumScaleFactor(0.75)
                             }
                             .foregroundStyle(Theme.text)
                             .frame(maxWidth: .infinity)

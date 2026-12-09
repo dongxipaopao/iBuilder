@@ -296,6 +296,117 @@ enum WebDAV {
         return .done
     }
 
+    // MARK: Upload
+
+    /// Why the last upload of a local file failed, by local path: as the downloads' words, kept beside the call that
+    /// made them (the code says only that it failed).
+    private static var uploadErrors: [String: String] = [:]
+    private static let uploadErrorsLock = NSLock()
+
+    private static func setUploadError(_ text: String, forLocal local: String) {
+        uploadErrorsLock.lock(); uploadErrors[local] = text; uploadErrorsLock.unlock()
+    }
+
+    static func takeUploadError(forLocal local: String) -> String? {
+        uploadErrorsLock.lock(); defer { uploadErrorsLock.unlock() }
+        return uploadErrors.removeValue(forKey: local)
+    }
+
+    /// Sends `local` to `remote` (an absolute path on the server) with one PUT streamed from the file, the folders
+    /// that hold it made first.  Returns the codes the other transfers return: 0, `SFTP.cancelled`, or an error
+    /// (`takeUploadError` has its words).  Blocking: the caller runs it under the same watcher shape as the NAS
+    /// upload, which reads `progress` (sent, total) while the call runs.  A cut or cancelled PUT leaves whatever
+    /// partial file the server kept under the final name; the next send writes it whole again.
+    static func upload(_ cfg: WebDAVConfig, password: String, local: String, remote: String,
+                       cancel: UnsafeMutablePointer<Int32>, progress: UnsafeMutablePointer<Int64>?) -> Int32 {
+        if cancel.pointee != 0 { return SFTP.cancelled }
+        let name = (local as NSString).lastPathComponent
+        guard let attrs = try? FileManager.default.attributesOfItem(atPath: local),
+              let size = (attrs[.size] as? NSNumber)?.int64Value else {
+            setUploadError(String(localized: "lecture impossible : \(name)"), forLocal: local)
+            return -1
+        }
+        if let text = ensureCollections(cfg, password: password, remote: remote, cancel: cancel) {
+            if cancel.pointee != 0 { return SFTP.cancelled }
+            setUploadError(text, forLocal: local)
+            return -1
+        }
+        if cancel.pointee != 0 { return SFTP.cancelled }
+        guard var req = request(cfg, password: password, path: remote, method: "PUT") else {
+            setUploadError(String(localized: "réponse illisible du serveur"), forLocal: local)
+            return -1
+        }
+        req.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
+        let session = Session(cfg: cfg)
+        session.onProgress = { sent, expected in
+            progress?[0] = sent
+            progress?[1] = expected >= 0 ? expected : size
+        }
+        if let progress { progress[0] = 0; progress[1] = size }
+        let task = session.startUpload(req, fromFile: URL(fileURLWithPath: local), requestTimeout: 120, resourceTimeout: 7 * 24 * 3600)
+        while session.done.wait(timeout: .now() + 0.25) == .timedOut {
+            if cancel.pointee != 0 { task?.cancel() }
+        }
+        session.invalidate()
+        if cancel.pointee != 0 { return SFTP.cancelled }
+        let status = session.statusCode
+        if status == 200 || status == 201 || status == 204 {
+            if let progress { progress[0] = size; progress[1] = size }
+            return 0
+        }
+        if status == 401 || status == 403 {
+            setUploadError(String(localized: "le serveur WebDAV a refusé le mot de passe"), forLocal: local)
+            return -1
+        }
+        if status == 507 {
+            setUploadError(String(localized: "plus de place sur le serveur WebDAV"), forLocal: local)
+            return -1
+        }
+        if status > 0 {
+            setUploadError(String(localized: "le serveur WebDAV a répondu \(status)"), forLocal: local)
+            return -1
+        }
+        if let error = session.failure {
+            setUploadError(String(localized: "serveur WebDAV injoignable : \(error.localizedDescription)"), forLocal: local)
+            return -1
+        }
+        setUploadError(String(localized: "réponse illisible du serveur"), forLocal: local)
+        return -1
+    }
+
+    /// Makes the folders that hold `remote`, one MKCOL per segment from the top: a folder already there answers
+    /// 405 (some servers 200 or a 301 to its canonical address), which is the answer wanted.  Returns the failure's
+    /// words, nil when the way is clear.
+    private static func ensureCollections(_ cfg: WebDAVConfig, password: String, remote: String,
+                                          cancel: UnsafeMutablePointer<Int32>) -> String? {
+        let parent = (remote as NSString).deletingLastPathComponent
+        var path = ""
+        for segment in parent.split(separator: "/") {
+            if cancel.pointee != 0 { return SourceError.cancelledText }
+            path += "/" + segment
+            if let text = mkcol(cfg, password: password, path: path) { return text }
+        }
+        return nil
+    }
+
+    /// One blocking MKCOL on `path`: nil when the collection is there (made, or already there), else the failure's words.
+    private static func mkcol(_ cfg: WebDAVConfig, password: String, path: String) -> String? {
+        guard let req = request(cfg, password: password, path: path, method: "MKCOL") else {
+            return String(localized: "réponse illisible du serveur")
+        }
+        let session = Session(cfg: cfg)
+        _ = session.start(req, requestTimeout: 60, resourceTimeout: 300)
+        _ = session.done.wait()
+        session.invalidate()
+        let status = session.statusCode
+        if status == 200 || status == 201 || status == 204 || status == 301 || status == 405 { return nil }
+        if status == 401 || status == 403 { return String(localized: "le serveur WebDAV a refusé le mot de passe") }
+        if status == 507 { return String(localized: "plus de place sur le serveur WebDAV") }
+        if let error = session.failure { return String(localized: "serveur WebDAV injoignable : \(error.localizedDescription)") }
+        if status > 0 { return String(localized: "le serveur WebDAV a répondu \(status)") }
+        return String(localized: "réponse illisible du serveur")
+    }
+
     // MARK: PROPFIND
 
     private struct PropEntry { let path: String; let isDir: Bool; let size: Int64 }
@@ -371,6 +482,8 @@ enum WebDAV {
         /// false: stop the transfer (a refusal, an overflow, a write that failed)
         var onResponse: ((Int, [String: String]) -> Bool)?
         var onData: ((Data) -> Bool)?
+        /// an upload's bytes on their way out (sent, expected)
+        var onProgress: ((Int64, Int64) -> Void)?
         private let allowInsecure: Bool
         private let expectedHost: String
         private var session: URLSession?
@@ -381,14 +494,25 @@ enum WebDAV {
             super.init()
         }
 
-        func start(_ request: URLRequest, requestTimeout: TimeInterval, resourceTimeout: TimeInterval) -> URLSessionDataTask? {
+        private func makeSession(requestTimeout: TimeInterval, resourceTimeout: TimeInterval) -> URLSession {
             let conf = URLSessionConfiguration.ephemeral
             conf.timeoutIntervalForRequest = requestTimeout
             conf.timeoutIntervalForResource = resourceTimeout
             conf.requestCachePolicy = .reloadIgnoringLocalCacheData
             let s = URLSession(configuration: conf, delegate: self, delegateQueue: nil)
             session = s
-            let task = s.dataTask(with: request)
+            return s
+        }
+
+        func start(_ request: URLRequest, requestTimeout: TimeInterval, resourceTimeout: TimeInterval) -> URLSessionDataTask? {
+            let task = makeSession(requestTimeout: requestTimeout, resourceTimeout: resourceTimeout).dataTask(with: request)
+            task.resume()
+            return task
+        }
+
+        /// An upload streamed from a file: the file is never read into memory, `onProgress` counts its bytes out.
+        func startUpload(_ request: URLRequest, fromFile file: URL, requestTimeout: TimeInterval, resourceTimeout: TimeInterval) -> URLSessionUploadTask? {
+            let task = makeSession(requestTimeout: requestTimeout, resourceTimeout: resourceTimeout).uploadTask(with: request, fromFile: file)
             task.resume()
             return task
         }
@@ -411,6 +535,11 @@ enum WebDAV {
 
         func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
             if onData?(data) == false { dataTask.cancel() }
+        }
+
+        func urlSession(_ session: URLSession, task: URLSessionTask, didSendBodyData bytesSent: Int64,
+                        totalBytesSent: Int64, totalBytesExpectedToSend: Int64) {
+            onProgress?(totalBytesSent, totalBytesExpectedToSend)
         }
 
         func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {

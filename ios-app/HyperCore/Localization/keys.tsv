@@ -408,7 +408,6 @@ Localizable	Aucune sauvegarde : une partie en crée une.	Aucune sauvegarde : une
 Localizable	Aucune sauvegarde trouvée dans SaveBackups pour « %@ ».	Aucune sauvegarde trouvée dans SaveBackups pour « %@ ».	%@	translate	Library/GameSheet.swift:1593
 Localizable	Aucune sauvegarde à copier pour l'instant.	Aucune sauvegarde à copier pour l'instant.	-	translate	Player/PlayerSheets.swift:31
 Localizable	Aucune sauvegarde à partager pour l'instant.	Aucune sauvegarde à partager pour l'instant.	-	translate	Player/PlayerSheets.swift:39; System/Storage.swift:775
-Localizable	Aucune source ne peut recevoir : ajoute une NAS (SFTP) ou un dossier dans Réglages › Sources.	Aucune source ne peut recevoir : ajoute une NAS (SFTP) ou un dossier dans Réglages › Sources.	-	translate	Engine/SourceTransfers.swift:426
 Localizable	Aucune surface d'affichage n'est prête : ferme cet écran et relance le jeu.	Aucune surface d'affichage n'est prête : ferme cet écran et relance le jeu.	-	translate	Engine/ChainRunner.swift:659
 Localizable	Auto	Auto	-	translate	Library/GameSettingsCard.swift:740; Library/GameSettingsCard.swift:741; Library/GameSettingsCard.swift:973
 Localizable	Auto : l'app choisit pour ce jeu (elle attend les pipelines, sauf pour les très grosses listes de shaders). 16 / 33 / 50 ms : l'image continue sans figer pendant qu'un pipeline compile, avec ce budget par image ; un dessin peut manquer le temps de la compilation.	Auto : l'app choisit pour ce jeu (elle attend les pipelines, sauf pour les très grosses listes de shaders). 16 / 33 / 50 ms : l'image continue sans figer pendant qu'un pipeline compile, avec ce budget par image ; un dessin peut manquer le temps de la compilation.	-	translate	Library/GameSettingsCard.swift:1013
@@ -775,7 +774,7 @@ Localizable	Envoi · %lld %%	Envoi · %lld %%	%lld	translate	App/RootView.swift:
 Localizable	Envoie le pack de shaders de chaque jeu construit vers ta NAS, et le récupère avant de traduire les shaders sur un autre appareil ou après une réinstallation.	Envoie le pack de shaders de chaque jeu construit vers ta NAS, et le récupère avant de traduire les shaders sur un autre appareil ou après une réinstallation.	-	translate	Settings/SettingsHome.swift:537
 Localizable	Envoie les nouvelles copies de sauvegarde vers ta NAS ou un dossier.	Envoie les nouvelles copies de sauvegarde vers ta NAS ou un dossier.	-	translate	Settings/SettingsHome.swift:504
 Localizable	Envois en cours	Envois en cours	-	translate	Build/BuildView.swift:395; Engine/SourceTransfers.swift:468
-Localizable	Envoyer	Envoyer	-	translate	Library/ExportedAppsSection.swift:108; Library/GameSheet.swift:1049; Settings/SettingsView.swift:622
+Localizable	Envoyer	Envoyer	-	translate	Library/ExportedAppsSection.swift:108; Library/GameSheet.swift:1049; Settings/SettingsView.swift:622, Library/ExportSheet.swift:738, Library/ExportSheet.swift:760
 Localizable	Envoyer le rapport AIR	Envoyer le rapport AIR	-	translate	Settings/SettingsHome.swift:599
 Localizable	Envoyer vers une source	Envoyer vers une source	-	translate	Engine/SourceTransfers.swift:446
 Localizable	Envoyer…	Envoyer…	-	translate	Settings/SettingsHome.swift:1049
@@ -1250,7 +1249,6 @@ Localizable	Mémoire insuffisante sur cet %@	Mémoire insuffisante sur cet %@	%@
 Localizable	Mémoire juste sur cet %@	Mémoire juste sur cet %@	%@	translate	Engine/MemoryFitLogic.swift:80
 Localizable	Mémoire étendue	Mémoire étendue	-	translate	Settings/SettingsHome.swift:156
 Localizable	Mémoire −	Mémoire −	-	translate	Library/GameSheet.swift:470
-Localizable	NAS	NAS	-	translate	Library/ExportSheet.swift:672; Library/ExportSheet.swift:693
 Localizable	NAS (SFTP)	NAS (SFTP)	-	translate	Settings/SFTPSetup.swift:75; Settings/SettingsHome.swift:481; Settings/SettingsHome.swift:995
 Localizable	NAS / Cloud	NAS / Cloud	-	translate	Build/BuildView.swift:481
 Localizable	Navigation	Navigation	-	translate	App/AppShortcuts.swift:40
@@ -2278,7 +2276,6 @@ Localizable	Le Trousseau a refusé le mot de passe (code %d) : il reste en mémo
 Localizable	réglages du serveur WebDAV perdus : retire cette source et ajoute-la à nouveau	réglages du serveur WebDAV perdus : retire cette source et ajoute-la à nouveau	-	translate	Engine/Sources.swift:694
 Localizable	le mot de passe n'est plus dans le Trousseau : ouvre la source et saisis-le à nouveau	le mot de passe n'est plus dans le Trousseau : ouvre la source et saisis-le à nouveau	-	translate	Engine/Sources.swift:696
 Localizable	le mot de passe n'est plus dans le Trousseau	le mot de passe n'est plus dans le Trousseau	-	translate	Engine/Sources.swift:1081
-Localizable	un serveur WebDAV ne reçoit rien	un serveur WebDAV ne reçoit rien	-	translate	Engine/SourceTransfers.swift:179
 Localizable	Identifiants WebDAV manquants.	Identifiants WebDAV manquants.	-	translate	Engine/SourceTransfers.swift:676
 Localizable	WebDAV	WebDAV	-	neutral	Settings/SettingsHome.swift:1013
 Localizable	Un serveur WebDAV (la fonction WebDAV d'une NAS, Nextcloud, un partage Apache ou nginx) : adresse, utilisateur et mot de passe, ce dernier dans le Trousseau de cet %@. Les jeux se téléchargent, ils ne s'y envoient pas.	Un serveur WebDAV (la fonction WebDAV d'une NAS, Nextcloud, un partage Apache ou nginx) : adresse, utilisateur et mot de passe, ce dernier dans le Trousseau de cet %@. Les jeux se téléchargent, ils ne s'y envoient pas.	%@	translate	Settings/SettingsHome.swift:1016
@@ -2295,3 +2292,8 @@ Localizable	1 jeu trouvé sur le serveur	1 jeu trouvé sur le serveur	-	translat
 Localizable	%lld jeux trouvés sur le serveur	%lld jeux trouvés sur le serveur	%lld	translate	Settings/WebDAVSetup.swift:294
 Localizable	Chemin (ex. /dav/Jeux)	Chemin (ex. /dav/Jeux)	-	translate	Settings/WebDAVSetup.swift:184
 Localizable	Un serveur WebDAV (la fonction WebDAV d'une NAS, Nextcloud, un partage Apache ou nginx). Le mot de passe reste uniquement dans le Trousseau de cet %@.	Un serveur WebDAV (la fonction WebDAV d'une NAS, Nextcloud, un partage Apache ou nginx). Le mot de passe reste uniquement dans le Trousseau de cet %@.	%@	translate	Settings/WebDAVSetup.swift:60
+Localizable	Dossier de destination	Dossier de destination	-	translate	Settings/WebDAVFolderPicker.swift:42
+Localizable	Envoyer dans %@	Envoyer dans %@	%@	translate	Settings/WebDAVFolderPicker.swift:126
+Localizable	lecture impossible: %@	lecture impossible: %@	%@	translate	Engine/WebDAV.swift:326
+Localizable	plus de place sur le serveur WebDAV	plus de place sur le serveur WebDAV	-	translate	Engine/WebDAV.swift:362, Engine/WebDAV.swift:404
+Localizable	Aucune source ne peut recevoir : ajoute une NAS (SFTP), un serveur WebDAV ou un dossier dans Réglages › Sources.	Aucune source ne peut recevoir : ajoute une NAS (SFTP), un serveur WebDAV ou un dossier dans Réglages › Sources.	-	translate	Engine/SourceTransfers.swift:490
