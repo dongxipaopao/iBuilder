@@ -252,6 +252,7 @@
 "Annuler le téléchargement" = "Cancelar la descarga";
 "Annuler n'écrit rien et n'approuve personne." = "Cancelar no escribe nada y no aprueba a nadie.";
 "Annulé" = "Cancelado";
+"Apple TV" = "Apple TV";
 "Application" = "Aplicación";
 "Appliquer le profil Mémoire" = "Aplicar el perfil Memoria";
 "Appliquer les réglages recommandés" = "Aplicar ajustes recomendados";
@@ -1015,6 +1016,7 @@
 "Plafond mémoire" = "Límite de memoria";
 "Planifier la préparation des shaders" = "Programar la preparación de shaders";
 "Planifié, mais la file de préparation est vide : ajoute un jeu depuis sa page." = "Programado, pero la cola de preparación está vacía: añade un juego desde su página.";
+"Plateforme cible" = "Plataforma de destino";
 "Plein" = "Lleno";
 "Plus grand espace d'adresses" = "Mayor espacio de direcciones";
 "Plus grand trou : EVA non" = "Mayor hueco: EVA no";
@@ -1509,6 +1511,7 @@
 "i/s" = "fps";
 "iBuilderNX s'ouvre sur la confirmation : rien n'est supprimé avant ton accord." = "iBuilderNX se abre en la confirmación: no se elimina nada sin tu acuerdo.";
 "iCloud, NAS (SFTP), dossier" = "iCloud, NAS (SFTP), carpeta";
+"iOS" = "iOS";
 "iOS a arrêté le build (mémoire probable)" = "iOS detuvo el build (probablemente por memoria)";
 "iOS a copié ce fichier au lieu de l'ouvrir sur place. Le déplacer est instantané (renommage APFS) ; le supprimer libère l'espace." = "iOS copió este archivo en lugar de abrirlo en su sitio. Moverlo es instantáneo (renombrado APFS); eliminarlo libera el espacio.";
 "iOS a mis fin au build, faute de mémoire, à %@." = "iOS puso fin al build por falta de memoria, a las %@.";
@@ -1519,6 +1522,7 @@
 "iOS a terminé la tâche : le build se met en pause après le shader en cours" = "iOS terminó la tarea: el build se pone en pausa tras el shader en curso";
 "iOS n'a pas accepté la planification (voir Réglages › Général › Actualisation en arrière-plan)." = "iOS no aceptó la programación (consulta Ajustes › General › Actualización en segundo plano).";
 "iOS n'a pas accepté la planification de la préparation (Réglages › Général › Actualisation en arrière-plan)." = "iOS no aceptó la planificación de la preparación (Ajustes › General › Actualización en segundo plano).";
+"iPhone / iPad" = "iPhone / iPad";
 "ibuilder_create a échoué (%d) : %@" = "ibuilder_create falló (%d): %@";
 "illisible" = "ilegible";
 "image complète des fichiers du jeu" = "imagen completa de los archivos del juego";
@@ -1646,6 +1650,7 @@
 "tiède" = "tibio";
 "très chaud : pas de nouveau travail" = "muy caliente: sin trabajo nuevo";
 "tué ou inconnu" = "finalizado por el sistema o desconocido";
+"tvOS" = "tvOS";
 "téléchargement" = "descarga";
 "un serveur du réseau local ne reçoit rien" = "un servidor de la red local no recibe nada";
 "version %@" = "versión %@";

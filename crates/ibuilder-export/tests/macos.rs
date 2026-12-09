@@ -104,6 +104,7 @@ fn request<'a>(f: &'a Fixture) -> Request<'a> {
         include_romfs: true,
         entitlement_mask: None,
         aoc_full: Vec::new(),
+        target_tvos: false,
     }
 }
 

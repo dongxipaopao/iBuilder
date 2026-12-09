@@ -18,6 +18,14 @@ enum ExportSettings {
         }
     }
 
+    /// The platform an export is built for: the sheet's choice, per export (not a kept setting). A tvOS export is a
+    /// standard tvOS package (`IBUILDER_EXPORT_TARGET_TVOS`): sideloaded on the Apple TV itself or loaded by TVContainer;
+    /// this app stays an iPhone/iPad app either way.
+    enum Platform: String, CaseIterable, Identifiable {
+        case ios, tvos
+        var id: String { rawValue }
+    }
+
     static let signingKey = "exportSigningMode"
 
     static var signing: Signing {

@@ -252,6 +252,7 @@
 "Annuler le téléchargement" = "取消下载";
 "Annuler n'écrit rien et n'approuve personne." = "取消不会写入任何内容，也不会批准任何人。";
 "Annulé" = "已取消";
+"Apple TV" = "Apple TV";
 "Application" = "应用";
 "Appliquer le profil Mémoire" = "应用「内存」配置文件";
 "Appliquer les réglages recommandés" = "应用推荐设置";
@@ -1015,6 +1016,7 @@
 "Plafond mémoire" = "内存上限";
 "Planifier la préparation des shaders" = "安排着色器准备";
 "Planifié, mais la file de préparation est vide : ajoute un jeu depuis sa page." = "已安排，但准备队列为空：请在游戏页面中添加游戏。";
+"Plateforme cible" = "目标平台";
 "Plein" = "铺满";
 "Plus grand espace d'adresses" = "更大的地址空间";
 "Plus grand trou : EVA non" = "最大空洞：EVA 否";
@@ -1509,6 +1511,7 @@
 "i/s" = "帧/秒";
 "iBuilderNX s'ouvre sur la confirmation : rien n'est supprimé avant ton accord." = "iBuilderNX 将打开确认界面：未经你同意不会删除任何内容。";
 "iCloud, NAS (SFTP), dossier" = "iCloud、NAS (SFTP)、文件夹";
+"iOS" = "iOS";
 "iOS a arrêté le build (mémoire probable)" = "iOS 终止了构建（可能是内存不足）";
 "iOS a copié ce fichier au lieu de l'ouvrir sur place. Le déplacer est instantané (renommage APFS) ; le supprimer libère l'espace." = "iOS 复制了此文件，而不是就地打开。移动它是瞬间完成的（APFS 重命名）；删除它会释放空间。";
 "iOS a mis fin au build, faute de mémoire, à %@." = "iOS 因内存不足在 %@ 终止了构建。";
@@ -1519,6 +1522,7 @@
 "iOS a terminé la tâche : le build se met en pause après le shader en cours" = "iOS 已结束该任务：构建将在当前着色器完成后暂停";
 "iOS n'a pas accepté la planification (voir Réglages › Général › Actualisation en arrière-plan)." = "iOS 未接受该安排（请查看「设置」›「通用」›「后台 App 刷新」）。";
 "iOS n'a pas accepté la planification de la préparation (Réglages › Général › Actualisation en arrière-plan)." = "iOS 没有接受准备任务的调度（「设置」›「通用」›「后台 App 刷新」）。";
+"iPhone / iPad" = "iPhone / iPad";
 "ibuilder_create a échoué (%d) : %@" = "ibuilder_create 失败（%1$d）：%2$@";
 "illisible" = "无法读取";
 "image complète des fichiers du jeu" = "游戏文件的完整镜像";
@@ -1646,6 +1650,7 @@
 "tiède" = "微温";
 "très chaud : pas de nouveau travail" = "很热：不开始新任务";
 "tué ou inconnu" = "被终止或未知";
+"tvOS" = "tvOS";
 "téléchargement" = "下载";
 "un serveur du réseau local ne reçoit rien" = "本地网络服务器不接收任何内容";
 "version %@" = "版本 %@";

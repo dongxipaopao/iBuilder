@@ -252,6 +252,7 @@
 "Annuler le téléchargement" = "Cancel the download";
 "Annuler n'écrit rien et n'approuve personne." = "Canceling writes nothing and approves nobody.";
 "Annulé" = "Cancelled";
+"Apple TV" = "Apple TV";
 "Application" = "App";
 "Appliquer le profil Mémoire" = "Apply the Memory profile";
 "Appliquer les réglages recommandés" = "Apply recommended settings";
@@ -1015,6 +1016,7 @@
 "Plafond mémoire" = "Memory ceiling";
 "Planifier la préparation des shaders" = "Schedule shader preparation";
 "Planifié, mais la file de préparation est vide : ajoute un jeu depuis sa page." = "Scheduled, but the preparation queue is empty: add a game from its page.";
+"Plateforme cible" = "Target platform";
 "Plein" = "Fill";
 "Plus grand espace d'adresses" = "Larger address space";
 "Plus grand trou : EVA non" = "Largest gap: EVA no";
@@ -1509,6 +1511,7 @@
 "i/s" = "fps";
 "iBuilderNX s'ouvre sur la confirmation : rien n'est supprimé avant ton accord." = "iBuilderNX opens on the confirmation: nothing is deleted before you agree.";
 "iCloud, NAS (SFTP), dossier" = "iCloud, NAS (SFTP), folder";
+"iOS" = "iOS";
 "iOS a arrêté le build (mémoire probable)" = "iOS stopped the build (probably memory)";
 "iOS a copié ce fichier au lieu de l'ouvrir sur place. Le déplacer est instantané (renommage APFS) ; le supprimer libère l'espace." = "iOS copied this file instead of opening it in place. Moving it is instant (APFS rename); deleting it frees the space.";
 "iOS a mis fin au build, faute de mémoire, à %@." = "iOS ended the build, for lack of memory, at %@.";
@@ -1519,6 +1522,7 @@
 "iOS a terminé la tâche : le build se met en pause après le shader en cours" = "iOS ended the task: the build pauses after the current shader";
 "iOS n'a pas accepté la planification (voir Réglages › Général › Actualisation en arrière-plan)." = "iOS did not accept the scheduling (see Settings › General › Background App Refresh).";
 "iOS n'a pas accepté la planification de la préparation (Réglages › Général › Actualisation en arrière-plan)." = "iOS didn't accept the preparation scheduling (Settings › General › Background App Refresh).";
+"iPhone / iPad" = "iPhone / iPad";
 "ibuilder_create a échoué (%d) : %@" = "ibuilder_create failed (%d): %@";
 "illisible" = "unreadable";
 "image complète des fichiers du jeu" = "full image of the game files";
@@ -1646,6 +1650,7 @@
 "tiède" = "warm";
 "très chaud : pas de nouveau travail" = "very hot: no new work";
 "tué ou inconnu" = "killed or unknown";
+"tvOS" = "tvOS";
 "téléchargement" = "download";
 "un serveur du réseau local ne reçoit rien" = "a local network server receives nothing";
 "version %@" = "version %@";

@@ -271,7 +271,7 @@ final class IPAExport: ObservableObject {
     }
 
     private func options(game: GameEntry, signing: ExportSettings.Signing, fullImage: URL?, icons: (URL?, URL?),
-                         sink: Sink?, withoutShaders: Bool = false, withoutRomfs: Bool = false, entitlements: ExportEntitlements = ExportEntitlements()) -> COptions {
+                         sink: Sink?, withoutShaders: Bool = false, withoutRomfs: Bool = false, targetTvOS: Bool = false, entitlements: ExportEntitlements = ExportEntitlements()) -> COptions {
         let c = COptions()
         c.raw.struct_size = UInt32(MemoryLayout<ibuilder_export_options>.size)
         c.raw.app_bundle = c.str(Bundle.main.bundlePath)
@@ -289,6 +289,7 @@ final class IPAExport: ObservableObject {
         }
         if withoutShaders { c.raw.flags |= UInt32(IBUILDER_EXPORT_NO_SHADERS) }
         if withoutRomfs { c.raw.flags |= UInt32(IBUILDER_EXPORT_NO_ROMFS) }
+        if targetTvOS { c.raw.flags |= UInt32(IBUILDER_EXPORT_TARGET_TVOS) }
         c.raw.flags |= entitlements.flagBits
         c.raw.free_bytes = Engine.freeBytes
         // The engine host in force: the chain stamped the game with a framework id that has the active OTA host folded in
@@ -375,7 +376,9 @@ final class IPAExport: ObservableObject {
     /// `withoutShaders`: « Sans les shaders »: the IPA does not carry the shader library (`IBUILDER_EXPORT_NO_SHADERS`).
     /// `withoutRomfs`: « Sans RomFS.img » (`IBUILDER_EXPORT_NO_ROMFS`): the IPA carries no game image; a DirectArchive game's full
     /// image is written beside it (`companionDir`) so that the exported app needs only that RomFS.img, never the container nor the keys.
-    func start(game: GameEntry, signing: ExportSettings.Signing, embed: Bool, withoutShaders: Bool = false, withoutRomfs: Bool = false, entitlements: ExportEntitlements = ExportEntitlements()) {
+    /// `targetTvOS`: « Pour Apple TV » (`IBUILDER_EXPORT_TARGET_TVOS`): the IPA is a standard tvOS package (`<Nom>-tvOS.ipa`),
+    /// sideloaded on the TV itself or loaded by TVContainer. The sizes are the same as the iOS export's, so the plan is unchanged.
+    func start(game: GameEntry, signing: ExportSettings.Signing, embed: Bool, withoutShaders: Bool = false, withoutRomfs: Bool = false, targetTvOS: Bool = false, entitlements: ExportEntitlements = ExportEntitlements()) {
         guard !running, !preparing else { return }
         running = true
         failure = nil
@@ -447,7 +450,7 @@ final class IPAExport: ObservableObject {
                 await MainActor.run { self.finish(failure: String(localized: "export annulé")) }
                 return
             }
-            let o = await self.options(game: game, signing: signing, fullImage: full, icons: icons, sink: sink, withoutShaders: withoutShaders, withoutRomfs: withoutRomfs, entitlements: entitlements)
+            let o = await self.options(game: game, signing: signing, fullImage: full, icons: icons, sink: sink, withoutShaders: withoutShaders, withoutRomfs: withoutRomfs, targetTvOS: targetTvOS, entitlements: entitlements)
             // the add-ons of a .nsp/.xci game are written whole with these keys, so the exported app needs neither their container nor prod.keys
             _ = Engine.loadDirectKeys(reason: "export")
             var buf = [CChar](repeating: 0, count: 32768)

@@ -445,6 +445,7 @@ int ibuilder_lan_download_cancellable(const char *addr, const char *title_id, co
 #define IBUILDER_EXPORT_ENT_EXTENDED_VA     0x20u /* com.apple.developer.kernel.extended-virtual-addressing */
 #define IBUILDER_EXPORT_ENT_DEBUG_MEM       0x40u /* com.apple.developer.kernel.increased-debugging-memory-limit */
 #define IBUILDER_EXPORT_NO_ROMFS            0x80u /* « sans RomFS.img »: omit RomFS.img from the IPA (player prompts for RomFS.img in Documents) */
+#define IBUILDER_EXPORT_TARGET_TVOS         0x100u /* « pour Apple TV »: the player is a standard tvOS package (its Info.plist claims AppleTVOS, device family 3, landscape), written as <Name>-tvOS.ipa, its manifest saying `platform tvos`: sideloaded on the TV itself or loaded by TVContainer */
 
 typedef struct ibuilder_export_options {
     uint32_t struct_size;               /* sizeof(ibuilder_export_options) */

@@ -900,6 +900,9 @@
 /* System/DecisionJournalLogic.swift */
 "App démarrée" = "App démarrée";
 
+/* Library/ExportSheet.swift:377 */
+"Apple TV" = "Apple TV";
+
 /* Settings/SettingsView.swift */
 "Application" = "Application";
 
@@ -4032,6 +4035,9 @@
 /* App/SiriShortcuts.swift */
 "Planifié, mais la file de préparation est vide : ajoute un jeu depuis sa page." = "Planifié, mais la file de préparation est vide : ajoute un jeu depuis sa page.";
 
+/* Library/ExportSheet.swift:361 */
+"Plateforme cible" = "Plateforme cible";
+
 /* Build/PlayerView.swift */
 "Plein" = "Plein";
 
@@ -5904,6 +5910,9 @@
 /* Settings/SettingsHome.swift */
 "iCloud, NAS (SFTP), dossier" = "iCloud, NAS (SFTP), dossier";
 
+/* Library/ExportSheet.swift:374 */
+"iOS" = "iOS";
+
 /* System/CrashDoctor.swift */
 "iOS a arrêté le build (mémoire probable)" = "iOS a arrêté le build (mémoire probable)";
 
@@ -5933,6 +5942,9 @@
 
 /* Engine/ShaderPrep.swift */
 "iOS n'a pas accepté la planification de la préparation (Réglages › Général › Actualisation en arrière-plan)." = "iOS n'a pas accepté la planification de la préparation (Réglages › Général › Actualisation en arrière-plan).";
+
+/* Library/ExportSheet.swift:377 */
+"iPhone / iPad" = "iPhone / iPad";
 
 /* Engine/ChainRunner.swift */
 "ibuilder_create a échoué (%d) : %@" = "ibuilder_create a échoué (%d) : %@";
@@ -6383,6 +6395,9 @@
 
 /* Engine/RunJournal.swift */
 "tué ou inconnu" = "tué ou inconnu";
+
+/* Library/ExportSheet.swift:374 */
+"tvOS" = "tvOS";
 
 /* Library/Shelf.swift */
 "téléchargement" = "téléchargement";

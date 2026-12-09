@@ -332,6 +332,7 @@ Localizable	Annuler n'écrit rien et n'approuve personne.	Annuler n'écrit rien 
 Localizable	Annulé	Annulé	-	translate	Build/BuildScreen.swift:319
 Localizable	App %@ · %@ · moteur %@ · %@	App %@ · %@ · moteur %@ · %@	%@ %@ %@ %@	translate	System/CompatCardLogic.swift:42
 Localizable	App démarrée	App démarrée	-	translate	System/DecisionJournalLogic.swift:55
+Localizable	Apple TV	Apple TV	-	translate	Library/ExportSheet.swift:377
 Localizable	Application	Application	-	translate	Settings/SettingsView.swift:58
 Localizable	Appliquer	Appliquer	-	translate	Library/FlagDoctorCard.swift:61; Library/FlagDoctorCard.swift:72; Library/FlagDoctorCard.swift:139
 Localizable	Appliquer ce réglage ?	Appliquer ce réglage ?	-	translate	Library/FlagDoctorCard.swift:71
@@ -1376,6 +1377,7 @@ Localizable	Plafond mémoire	Plafond mémoire	-	translate	Settings/SettingsHome.
 Localizable	Planifie automatiquement la pré-compilation Metal la nuit sur secteur quand l'%@ est froid.	Planifie automatiquement la pré-compilation Metal la nuit sur secteur quand l'%@ est froid.	%@	translate	Settings/SettingsHome.swift:350
 Localizable	Planifier la préparation des shaders	Planifier la préparation des shaders	-	translate	App/SiriShortcuts.swift:24
 Localizable	Planifié, mais la file de préparation est vide : ajoute un jeu depuis sa page.	Planifié, mais la file de préparation est vide : ajoute un jeu depuis sa page.	-	translate	App/SiriShortcuts.swift:36
+Localizable	Plateforme cible	Plateforme cible	-	translate	Library/ExportSheet.swift:361
 Localizable	Plein	Plein	-	translate	Build/PlayerView.swift:822
 Localizable	Plein écran : remplit l'%@ (bords rognés)	Plein écran : remplit l'%@ (bords rognés)	%@	translate	Build/PlayerView.swift:818
 Localizable	Plus grand espace d'adresses	Plus grand espace d'adresses	-	translate	Settings/SettingsHome.swift:872
@@ -2000,6 +2002,7 @@ Localizable	hôte réassemblé	hôte réassemblé	-	translate	Engine/ChainRunner
 Localizable	i/s	i/s	-	translate	Library/ConsoleLandscapeLibraryView.swift:279; Library/SessionHistoryChart.swift:19; Pad/PadLibrary.swift:181
 Localizable	iBuilderNX s'ouvre sur la confirmation : rien n'est supprimé avant ton accord.	iBuilderNX s'ouvre sur la confirmation : rien n'est supprimé avant ton accord.	-	translate	App/SiriShortcuts.swift:19
 Localizable	iCloud, NAS (SFTP), dossier	iCloud, NAS (SFTP), dossier	-	translate	Settings/SettingsHome.swift:492
+Localizable	iOS	iOS	-	translate	Library/ExportSheet.swift:374
 Localizable	iOS a arrêté le build (mémoire probable)	iOS a arrêté le build (mémoire probable)	-	translate	System/CrashDoctor.swift:53
 Localizable	iOS a copié ce fichier au lieu de l'ouvrir sur place. Le déplacer est instantané (renommage APFS) ; le supprimer libère l'espace.	iOS a copié ce fichier au lieu de l'ouvrir sur place. Le déplacer est instantané (renommage APFS) ; le supprimer libère l'espace.	-	translate	App/RootView.swift:155
 Localizable	iOS a mis fin au build, faute de mémoire, à %@.	iOS a mis fin au build, faute de mémoire, à %@.	%@	translate	System/ResumeBuild.swift:147
@@ -2010,6 +2013,7 @@ Localizable	iOS a terminé la tâche : le build continue tant qu'iOS garde l'app
 Localizable	iOS a terminé la tâche : le build se met en pause après le shader en cours	iOS a terminé la tâche : le build se met en pause après le shader en cours	-	translate	Build/BackgroundBuild.swift:234; Build/BackgroundBuild.swift:269
 Localizable	iOS n'a pas accepté la planification (voir Réglages › Général › Actualisation en arrière-plan).	iOS n'a pas accepté la planification (voir Réglages › Général › Actualisation en arrière-plan).	-	translate	App/SiriShortcuts.swift:33
 Localizable	iOS n'a pas accepté la planification de la préparation (Réglages › Général › Actualisation en arrière-plan).	iOS n'a pas accepté la planification de la préparation (Réglages › Général › Actualisation en arrière-plan).	-	translate	Engine/ShaderPrep.swift:164
+Localizable	iPhone / iPad	iPhone / iPad	-	translate	Library/ExportSheet.swift:377
 Localizable	ibuilder_create a échoué (%d) : %@	ibuilder_create a échoué (%d) : %@	%d %@	translate	Engine/ChainRunner.swift:563; Engine/ChainRunner.swift:741
 Localizable	illisible	illisible	-	translate	Library/DLCSheet.swift:341; Settings/SettingsView.swift:887; System/SigningInspector.swift:62
 Localizable	image complète des fichiers du jeu	image complète des fichiers du jeu	-	translate	System/IPAExport.swift:330; System/IPAExport.swift:421
@@ -2160,6 +2164,7 @@ Localizable	thermique %@ : iOS va sous-cadencer	thermique %@ : iOS va sous-caden
 Localizable	tiède	tiède	-	translate	Engine/Heat.swift:41
 Localizable	très chaud : pas de nouveau travail	très chaud : pas de nouveau travail	-	translate	Engine/Heat.swift:43
 Localizable	tué ou inconnu	tué ou inconnu	-	translate	Engine/RunJournal.swift:114
+Localizable	tvOS	tvOS	-	translate	Library/ExportSheet.swift:374
 Localizable	téléchargement	téléchargement	-	translate	Library/Shelf.swift:13
 Localizable	un serveur du réseau local ne reçoit rien	un serveur du réseau local ne reçoit rien	-	translate	Engine/SourceTransfers.swift:177
 Localizable	version %@	version %@	%@	translate	Settings/CompatibleGamesView.swift:327

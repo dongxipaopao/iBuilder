@@ -82,6 +82,7 @@ fn main() {
         include_romfs: true,
         entitlement_mask: None,
         aoc_full: Vec::new(),
+        target_tvos: false,
     };
     if only_plan {
         let p = plan(&req).unwrap_or_else(|e| die(&e.to_string()));

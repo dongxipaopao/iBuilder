@@ -8,6 +8,8 @@ struct ExportSheet: View {
     @StateObject private var export = IPAExport()
     @ObservedObject private var uploads = UploadStore.shared
     @State private var signing = ExportSettings.signing
+    /// The platform the exported IPA targets (iPhone/iPad by default): a tvOS export is a standard Apple TV package.
+    @State private var platform = ExportSettings.Platform.ios
     @State private var embed = false
     /// « Sans les shaders »: leaves the shader library out (decided once from plan size in `reload`).
     @State private var withoutShaders = false
@@ -51,6 +53,9 @@ struct ExportSheet: View {
                         loadingCard
                     }
                     signatureAndEntitlementsCard
+                        .disabled(export.running)
+                        .opacity(export.running ? 0.65 : 1)
+                    platformCard
                         .disabled(export.running)
                         .opacity(export.running ? 0.65 : 1)
                     if let plan = export.plan {
@@ -338,6 +343,57 @@ struct ExportSheet: View {
                     .font(Theme.body(11))
                     .foregroundStyle(Theme.muted)
                     .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(16)
+        .background(
+            RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous)
+                .fill(Theme.surface)
+                .overlay(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous).strokeBorder(Theme.line))
+        )
+    }
+
+    // MARK: - Target Platform (Design 2)
+
+    private var platformCard: some View {
+        let palette = CoverPalette.forItem(name: game.name, iconData: game.icon)
+        return VStack(alignment: .leading, spacing: 12) {
+            SectionLabel(title: "Plateforme cible")
+
+            HStack(spacing: 8) {
+                ForEach(ExportSettings.Platform.allCases) { mode in
+                    let selected = platform == mode
+                    Button {
+                        platform = mode
+                    } label: {
+                        HStack(spacing: 8) {
+                            Image(systemName: selected ? "largecircle.fill.circle" : "circle")
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundStyle(selected ? palette.bright : Theme.muted)
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(mode == .ios ? "iOS" : "tvOS")
+                                    .font(Theme.body(13, .semibold))
+                                    .foregroundStyle(Theme.text)
+                                Text(mode == .ios ? "iPhone / iPad" : "Apple TV")
+                                    .font(Theme.body(10))
+                                    .foregroundStyle(Theme.dim)
+                                    .lineLimit(1)
+                            }
+                            Spacer(minLength: 0)
+                        }
+                        .padding(10)
+                        .background(
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .fill(selected ? palette.bright.opacity(0.12) : Theme.raised)
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                        .strokeBorder(selected ? palette.bright.opacity(0.65) : Theme.line, lineWidth: 1)
+                                )
+                        )
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("export-platform-\(mode.rawValue)")
+                }
             }
         }
         .padding(16)
@@ -768,6 +824,7 @@ struct ExportSheet: View {
             embed: embed,
             withoutShaders: withoutShaders,
             withoutRomfs: (export.plan?.canOmitRomfs ?? false) && withoutRomfs,
+            targetTvOS: platform == .tvos,
             entitlements: entitlements
         )
     }

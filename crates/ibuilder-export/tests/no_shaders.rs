@@ -28,6 +28,7 @@ fn request(f: &Fixture, include_shaders: bool) -> Request<'_> {
         include_romfs: true,
         entitlement_mask: None,
         aoc_full: Vec::new(),
+        target_tvos: false,
     }
 }
 

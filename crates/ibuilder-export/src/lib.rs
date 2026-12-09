@@ -154,6 +154,10 @@ pub struct Request<'a> {
     /// Add-on images that travel FULL instead of sparse: `(path relative to games/<id>/, e.g. "aoc/0.img", full DMROMFS1 image)`. A sparse add-on named here needs
     /// no container (nor prod.keys) at the other end. The plan may name the sparse image itself (same length as its full image): only its size is read.
     pub aoc_full: Vec<(String, PathBuf)>,
+    /// Build the player for Apple TV rather than iPhone/iPad: its Info.plist claims the tvOS platform (`AppleTVOS`, device
+    /// family 3, landscape only), the IPA is named `<Name>-tvOS.ipa` and the manifest says `platform tvos`. The package stays
+    /// a standard tvOS app, sideloaded on the TV itself or loaded by TVContainer. Default: an iOS player.
+    pub target_tvos: bool,
 }
 
 /// The files of a shader library that stay in an export without its shaders: the registered game's small input tables ([`SHADER_PACK_INPUT_TABLES`], what the
@@ -470,8 +474,16 @@ fn pack_relative(pack: &Path, docs: &Path) -> Result<String> {
         .into_owned())
 }
 
-/// The Info.plist of the player: the app's, with its own identity.
-fn player_info_plist(src: &Value, id: &str, name: &str, tid: &str, icons: bool) -> Value {
+/// The Info.plist of the player: the app's, with its own identity. `target_tvos`: the player is a standard tvOS package
+/// (sideloaded on the TV or loaded by TVContainer), so the platform keys are the TV's, not the phone's.
+fn player_info_plist(
+    src: &Value,
+    id: &str,
+    name: &str,
+    tid: &str,
+    icons: bool,
+    target_tvos: bool,
+) -> Value {
     let mut d = src.clone();
     d.set("CFBundleIdentifier", Value::String(id.into()));
     d.set("CFBundleDisplayName", Value::String(name.into()));
@@ -497,6 +509,24 @@ fn player_info_plist(src: &Value, id: &str, name: &str, tid: &str, icons: bool) 
         "UIBackgroundModes",
     ] {
         d.remove(k);
+    }
+    if target_tvos {
+        // A standard tvOS package: the platform, the device family and the orientations of a TV app (landscape only, no
+        // per-device lists). Exactly what an installer on the TV reads; the framework's plist copies these from here.
+        d.set(
+            "CFBundleSupportedPlatforms",
+            Value::Array(vec![Value::String("AppleTVOS".into())]),
+        );
+        d.set("UIDeviceFamily", Value::Array(vec![Value::Integer(3)]));
+        d.set(
+            "UISupportedInterfaceOrientations",
+            Value::Array(vec![
+                Value::String("UIInterfaceOrientationLandscapeLeft".into()),
+                Value::String("UIInterfaceOrientationLandscapeRight".into()),
+            ]),
+        );
+        d.remove("UISupportedInterfaceOrientations~ipad");
+        d.remove("UISupportedDevices");
     }
     if icons {
         let mut primary = Value::dict();
@@ -644,6 +674,17 @@ pub fn plan(req: &Request<'_>) -> Result<Plan> {
         .bundle_id
         .map(str::to_string)
         .unwrap_or_else(|| format!("{BUNDLE_ID_PREFIX}.{}", tid.to_ascii_lowercase()));
+    // The player's Info.plist, computed once, here: the framework's plist copies its platform keys from THIS value (a tvOS
+    // export's framework must claim the same platform as the player it travels in), and the archive's Info.plist is this
+    // same value, written at the end.
+    let player_info = player_info_plist(
+        &src_info,
+        &bundle_id,
+        req.game_name,
+        tid,
+        !req.icons.is_empty(),
+        req.target_tvos,
+    );
     let app_dir = format!("{name}.app");
     let prefix = format!("Payload/{app_dir}/");
     let mut warnings = Vec::new();
@@ -794,7 +835,7 @@ pub fn plan(req: &Request<'_>) -> Result<Plan> {
     });
     sizes.game += md.len();
     let orig_fw_plist = read_plist(&fw_src.join("Info.plist")).ok();
-    let fw_plist = framework_info_plist(orig_fw_plist, &src_info, &bundle_id).to_xml();
+    let fw_plist = framework_info_plist(orig_fw_plist, &player_info, &bundle_id).to_xml();
     sizes.game += fw_plist.len() as u64;
     add_bytes(&mut entries, format!("{fw_name}Info.plist"), fw_plist);
     for (rel, path, md) in walk(&fw_src)? {
@@ -1193,6 +1234,7 @@ pub fn plan(req: &Request<'_>) -> Result<Plan> {
     kv("title_id", tid);
     kv("name", req.game_name);
     kv("bundle_id", &bundle_id);
+    kv("platform", if req.target_tvos { "tvos" } else { "ios" });
     kv("exported", &iso_now());
     kv("app_build", &text_kv(&stamp, "app_build"));
     kv("framework_id", &text_kv(&stamp, "framework_id"));
@@ -1242,15 +1284,8 @@ pub fn plan(req: &Request<'_>) -> Result<Plan> {
         manifest.into_bytes(),
     );
 
-    // -- the Info.plist, last: it needs to know whether icons came
-    let info = player_info_plist(
-        &src_info,
-        &bundle_id,
-        req.game_name,
-        tid,
-        !req.icons.is_empty(),
-    )
-    .to_xml();
+    // -- the Info.plist, last (the value itself was computed with the plan, above)
+    let info = player_info.to_xml();
     entries.push(Entry {
         name: format!("{prefix}Info.plist"),
         mode: 0o100644,
@@ -1262,7 +1297,11 @@ pub fn plan(req: &Request<'_>) -> Result<Plan> {
 
     sizes.files = entries.len();
     sizes.total = entries.iter().map(|e| e.size).sum();
-    let ipa = req.out_dir.join(format!("{name}.ipa"));
+    let ipa = req.out_dir.join(if req.target_tvos {
+        format!("{name}-tvOS.ipa")
+    } else {
+        format!("{name}.ipa")
+    });
     Ok(Plan {
         entries,
         app_dir,
@@ -2057,7 +2096,14 @@ mod tests {
             "LSApplicationQueriesSchemes",
             Value::Array(vec![Value::String("sidestore".into())]),
         );
-        let out = player_info_plist(&src, "dev.ibuildernx.game.0100", "Game", "0100", false);
+        let out = player_info_plist(
+            &src,
+            "dev.ibuildernx.game.0100",
+            "Game",
+            "0100",
+            false,
+            false,
+        );
         assert!(out.get("CFBundleURLTypes").is_none());
         assert!(out.get("LSApplicationQueriesSchemes").is_none());
     }

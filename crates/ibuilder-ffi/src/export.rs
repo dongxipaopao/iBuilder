@@ -25,6 +25,7 @@ pub const EXPORT_ENT_INCREASED_MEM: u32 = 0x10;
 pub const EXPORT_ENT_EXTENDED_VA: u32 = 0x20;
 pub const EXPORT_ENT_DEBUG_MEM: u32 = 0x40;
 pub const EXPORT_NO_ROMFS: u32 = 0x80;
+pub const EXPORT_TARGET_TVOS: u32 = 0x100;
 
 static CANCEL: AtomicBool = AtomicBool::new(false);
 static EXPORT_ACTIVE: AtomicBool = AtomicBool::new(false);
@@ -451,6 +452,7 @@ fn request<'a>(o: &'a Opts<'_>) -> Request<'a> {
         host_label: o.host_label.as_deref(),
         include_shaders: o.flags & EXPORT_NO_SHADERS == 0,
         include_romfs: o.flags & EXPORT_NO_ROMFS == 0,
+        target_tvos: o.flags & EXPORT_TARGET_TVOS != 0,
         aoc_full: o.aoc_full.clone(),
         entitlement_mask: if o.flags & EXPORT_CUSTOM_ENTITLEMENTS != 0 {
             let mut m = 0u32;
