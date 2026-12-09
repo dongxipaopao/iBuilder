@@ -83,6 +83,29 @@ struct GameSheet: View {
 
     var body: some View {
         let palette = CoverPalette.forItem(name: item.name, iconData: item.icon)
+        return saveAlerts(sheetContent(palette: palette))
+            .sheet(isPresented: $showRemoteBackups, onDismiss: { remoteBackupsTask?.cancel(); remoteBackupsTask = nil }) {
+                RemoteSaveBackupsSheet(
+                    gameName: item.name,
+                    backups: remoteBackups,
+                    loading: loadingRemoteBackups,
+                    restoringID: restoringBackupID,
+                    progress: restoreProgress,
+                    error: remoteBackupError,
+                    blocked: chain.running,
+                    accent: palette.bright,
+                    onRestore: { remote in restoreRemoteBackup(remote) },
+                    onCancelRestore: { restoreCancel?.set() },
+                    onClose: { showRemoteBackups = false }
+                )
+            }
+    }
+
+    /// The sheet's content before the save-restore alerts: the long modifier chain, split out of
+    /// `body` so the compiler checks it as its own expression.  `palette` is passed in because
+    /// the caller also needs it for the remote-backups sheet.
+    @MainActor
+    private func sheetContent(palette: CoverPalette) -> some View {
         ZStack(alignment: .bottom) {
             ScrollView {
                 VStack(spacing: 0) {
@@ -198,37 +221,30 @@ struct GameSheet: View {
         .onAppear { refreshGuideLine() }
         .onChange(of: [sources.files.count, sources.downloads.count, sources.queuedCompanions.count], initial: true) { _, _ in refreshNasOffer() }
         .onChange(of: item.id) { _, _ in refreshNasOffer() }
-        .alert("Restaurer cette sauvegarde ?", isPresented: Binding(get: { restoring != nil }, set: { if !$0 { restoring = nil } }), presenting: restoring) { snap in
-            Button("Restaurer") {
-                // a build or a game reads that save folder: never swapped under it (same guard as the NAS restore and the timeline)
-                guard !chain.running else {
-                    feedback = (String(localized: "Un build est en cours : la sauvegarde ne peut pas être remplacée maintenant."), false); return
+    }
+
+    /// Applies the two save-restore alerts (local snapshot, NAS copy) to the sheet content.
+    /// Split out of `body` so the compiler checks the generic `alert(presenting:)` calls as
+    /// their own expression instead of as part of the long modifier chain.
+    @MainActor
+    private func saveAlerts(for view: some View) -> some View {
+        view
+            .alert("Restaurer cette sauvegarde ?", isPresented: Binding(get: { restoring != nil }, set: { if !$0 { restoring = nil } }), presenting: restoring) { snap in
+                Button("Restaurer") {
+                    // a build or a game reads that save folder: never swapped under it (same guard as the NAS restore and the timeline)
+                    guard !chain.running else {
+                        feedback = (String(localized: "Un build est en cours : la sauvegarde ne peut pas être remplacée maintenant."), false); return
+                    }
+                    let r = Saves.restore(snap); feedback = (r.message, r.ok); reload()
                 }
-                let r = Saves.restore(snap); feedback = (r.message, r.ok); reload()
+                Button("Annuler", role: .cancel) {}
+            } message: { _ in Text("Elle remplace la sauvegarde actuelle ; l'état actuel est d'abord conservé (« avant-restauration »).") }
+            .alert("Remplacer la sauvegarde de cet appareil ?", isPresented: Binding(get: { confirmNasSave != nil }, set: { if !$0 { confirmNasSave = nil } }), presenting: confirmNasSave) { found in
+                Button("Remplacer") { restoreRemoteBackup(found.zip, pinFirst: true) }
+                Button("Annuler", role: .cancel) {}
+            } message: { found in
+                Text("La sauvegarde de la NAS (\(found.manifest.deviceName), \(Self.relativeDateText(found.savedAt))) remplace celle de cet appareil. L'état actuel est d'abord gardé et épinglé (« avant-sync-nas »).")
             }
-            Button("Annuler", role: .cancel) {}
-        } message: { _ in Text("Elle remplace la sauvegarde actuelle ; l'état actuel est d'abord conservé (« avant-restauration »).") }
-        .alert("Remplacer la sauvegarde de cet appareil ?", isPresented: Binding(get: { confirmNasSave != nil }, set: { if !$0 { confirmNasSave = nil } }), presenting: confirmNasSave) { found in
-            Button("Remplacer") { restoreRemoteBackup(found.zip, pinFirst: true) }
-            Button("Annuler", role: .cancel) {}
-        } message: { found in
-            Text("La sauvegarde de la NAS (\(found.manifest.deviceName), \(Self.relativeDateText(found.savedAt))) remplace celle de cet appareil. L'état actuel est d'abord gardé et épinglé (« avant-sync-nas »).")
-        }
-        .sheet(isPresented: $showRemoteBackups, onDismiss: { remoteBackupsTask?.cancel(); remoteBackupsTask = nil }) {
-            RemoteSaveBackupsSheet(
-                gameName: item.name,
-                backups: remoteBackups,
-                loading: loadingRemoteBackups,
-                restoringID: restoringBackupID,
-                progress: restoreProgress,
-                error: remoteBackupError,
-                blocked: chain.running,
-                accent: palette.bright,
-                onRestore: { remote in restoreRemoteBackup(remote) },
-                onCancelRestore: { restoreCancel?.set() },
-                onClose: { showRemoteBackups = false }
-            )
-        }
     }
 
     // MARK: Parts

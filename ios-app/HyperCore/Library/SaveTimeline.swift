@@ -75,7 +75,8 @@ struct SaveTimelineView: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView {
+            timelineProfileAlerts(timelineSaveAlerts(
+                ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     summary
                     profilesCard
@@ -93,22 +94,7 @@ struct SaveTimelineView: View {
                         Text(picked.isEmpty ? String(localized: "Touche deux copies à comparer.") : String(localized: "Encore une copie à choisir."))
                             .font(Theme.body(13, .semibold)).foregroundStyle(accent)
                     }
-                    if loading {
-                        HStack(spacing: 10) {
-                            ProgressView()
-                            Text("Préparation de la frise…").font(Theme.body(14)).foregroundStyle(Theme.muted)
-                        }
-                    } else if snaps.isEmpty {
-                        Text("Aucune copie pour l'instant. Une copie se fait toute seule avant chaque partie, et au lancement suivant si la sauvegarde a changé.")
-                            .font(Theme.body(13)).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
-                    } else {
-                        VStack(spacing: 0) {
-                            ForEach(Array(snaps.enumerated()), id: \.element.id) { i, s in
-                                row(s, delta: i < deltas.count ? deltas[i] : nil, first: i == 0, last: i == snaps.count - 1, oldest: i == snaps.count - 1)
-                            }
-                        }
-                        .accessibilityIdentifier("save-timeline-list")
-                    }
+                    timelineContent
                 }
                 .padding(Theme.inset)
             }
@@ -129,6 +115,43 @@ struct SaveTimelineView: View {
                     .accessibilityIdentifier("save-timeline-compare")
                 }
             }
+                ))
+            .sheet(item: $comparison) { c in
+                SaveDiffSheet(from: c.from, to: c.to, diff: c.diff)
+            }
+        }
+        .preferredColorScheme(.dark)
+        .task { await load() }
+    }
+
+    /// The timeline's loading / empty / list branches, split out of `body` so the compiler
+    /// checks the `VStack` result builder and the `ForEach` as their own expression.
+    @MainActor
+    @ViewBuilder
+    private var timelineContent: some View {
+        if loading {
+            HStack(spacing: 10) {
+                ProgressView()
+                Text("Préparation de la frise…").font(Theme.body(14)).foregroundStyle(Theme.muted)
+            }
+        } else if snaps.isEmpty {
+            Text("Aucune copie pour l'instant. Une copie se fait toute seule avant chaque partie, et au lancement suivant si la sauvegarde a changé.")
+                .font(Theme.body(13)).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
+        } else {
+            VStack(spacing: 0) {
+                ForEach(Array(snaps.enumerated()), id: \.element.id) { i, s in
+                    row(s, delta: i < deltas.count ? deltas[i] : nil, first: i == 0, last: i == snaps.count - 1, oldest: i == snaps.count - 1)
+                }
+            }
+            .accessibilityIdentifier("save-timeline-list")
+        }
+    }
+
+    /// The first three alerts (restore / delete / save-as-profile), split out of `body` so the
+    /// compiler checks the generic `alert(presenting:)` calls as their own expression.
+    @MainActor
+    private func timelineSaveAlerts(for view: some View) -> some View {
+        view
             .alert("Restaurer cette copie ?", isPresented: Binding(get: { restoreCandidate != nil }, set: { if !$0 { restoreCandidate = nil } }),
                    presenting: restoreCandidate) { snap in
                 Button("Restaurer") { restore(snap) }
@@ -150,6 +173,13 @@ struct SaveTimelineView: View {
             } message: {
                 Text("La sauvegarde actuelle devient ce profil. Elle n'est pas modifiée.")
             }
+    }
+
+    /// The last three alerts (switch profile / start blank / rename), split out of `body` for
+    /// the same reason.  Applied after `timelineSaveAlerts`, so the alert order is unchanged.
+    @MainActor
+    private func timelineProfileAlerts(for view: some View) -> some View {
+        view
             .alert("Charger ce profil ?", isPresented: Binding(get: { switchCandidate != nil }, set: { if !$0 { switchCandidate = nil } }),
                    presenting: switchCandidate) { p in
                 Button("Charger") { switchTo(p) }
@@ -178,12 +208,6 @@ struct SaveTimelineView: View {
             } message: { _ in
                 Text("Un nom court pour la retrouver dans la frise (vide : aucun nom).")
             }
-            .sheet(item: $comparison) { c in
-                SaveDiffSheet(from: c.from, to: c.to, diff: c.diff)
-            }
-        }
-        .preferredColorScheme(.dark)
-        .task { await load() }
     }
 
     // MARK: Parts
