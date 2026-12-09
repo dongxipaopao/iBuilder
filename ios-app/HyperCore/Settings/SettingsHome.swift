@@ -478,9 +478,9 @@ struct SettingsHome: View {
             GroupCard {
                 ForEach(sources.sources) { s in
                     Button { page = "sources" } label: {
-                        ListRow(title: Text(verbatim: s.kind == .lan ? String(localized: "Réseau local") : s.kind == .sftp ? String(localized: "NAS (SFTP)") : s.location),
+                        ListRow(title: Text(verbatim: s.kind == .lan ? String(localized: "Réseau local") : s.kind == .sftp ? String(localized: "NAS (SFTP)") : s.kind == .webdav ? String(localized: "WebDAV") : s.location),
                                 value: Text(verbatim: s.count == 1 ? String(localized: "\(s.name) · 1 jeu") : String(localized: "\(s.name) · \(s.count) jeux")),
-                                symbol: s.kind == .lan ? "network" : s.kind == .sftp ? "externaldrive.connected.to.line.below" : "icloud")
+                                symbol: s.kind == .lan ? "network" : s.kind == .sftp ? "externaldrive.connected.to.line.below" : s.kind == .webdav ? "globe" : "icloud")
                     }.buttonStyle(.plain)
                     Hairline()
                 }
@@ -942,6 +942,7 @@ struct SourcesPage: View {
     @State private var addFolder = false
     @State private var removing: GameSource?
     @State private var sftpSheet: SFTPTarget?
+    @State private var webdavSheet: WebDAVTarget?
     /// « Envoyer… » : the source a file is being picked for, and the picker
     @State private var sendTo: GameSource?
     @State private var sendPicker = false
@@ -950,6 +951,9 @@ struct SourcesPage: View {
 
     /// the NAS sheet: a new one, or an existing one (an empty `source` is a new one)
     struct SFTPTarget: Identifiable { let id = UUID(); let source: GameSource? }
+
+    /// the WebDAV sheet, as the NAS one
+    struct WebDAVTarget: Identifiable { let id = UUID(); let source: GameSource? }
 
     var body: some View {
         ScrollView {
@@ -1004,12 +1008,27 @@ struct SourcesPage: View {
                     Button { sftpSheet = SFTPTarget(source: nil) } label: { ListRow(title: "Ajouter une NAS…", symbol: "externaldrive.connected.to.line.below") }
                         .buttonStyle(.plain).accessibilityIdentifier("sftp-add")
                 }
+
+                HStack(spacing: 6) {
+                    SectionLabel(title: "WebDAV")
+                    InfoHintButton(
+                        title: "WebDAV",
+                        message: "Un serveur WebDAV (la fonction WebDAV d'une NAS, Nextcloud, un partage Apache ou nginx) : adresse, utilisateur et mot de passe, ce dernier dans le Trousseau de cet \(DeviceCompat.deviceWord). Les jeux se téléchargent, ils ne s'y envoient pas."
+                    )
+                }
+                GroupCard {
+                    let servers = sources.sources.filter { $0.kind == .webdav }
+                    ForEach(servers) { s in sourceRow(s); Hairline() }
+                    Button { webdavSheet = WebDAVTarget(source: nil) } label: { ListRow(title: "Ajouter un serveur WebDAV…", symbol: "globe") }
+                        .buttonStyle(.plain).accessibilityIdentifier("webdav-add")
+                }
             }
             .padding(Theme.inset)
         }
         .background(Theme.ground.ignoresSafeArea())
         .preferredColorScheme(.dark)
         .sheet(item: $sftpSheet) { target in SFTPSetupSheet(editing: target.source).environmentObject(sources) }
+        .sheet(item: $webdavSheet) { target in WebDAVSetupSheet(editing: target.source).environmentObject(sources) }
         .fileImporter(isPresented: $addFolder, allowedContentTypes: [.folder]) { r in
             if case .success(let url) = r { sources.addFolder(url) }
         }
@@ -1026,13 +1045,13 @@ struct SourcesPage: View {
         .alert("Retirer cette source ?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), presenting: removing) { s in
             Button("Retirer", role: .destructive) { sources.remove(s.id) }
             Button("Annuler", role: .cancel) {}
-        } message: { s in Text(verbatim: s.kind == .sftp ? String(localized: "\(s.name) n'apparaît plus dans la bibliothèque. Rien n'est supprimé, ni là-bas ni ici. Le mot de passe ou la clé est effacé du Trousseau.") : String(localized: "\(s.name) n'apparaît plus dans la bibliothèque. Rien n'est supprimé, ni là-bas ni ici.")) }
+        } message: { s in Text(verbatim: s.kind == .sftp ? String(localized: "\(s.name) n'apparaît plus dans la bibliothèque. Rien n'est supprimé, ni là-bas ni ici. Le mot de passe ou la clé est effacé du Trousseau.") : s.kind == .webdav ? String(localized: "\(s.name) n'apparaît plus dans la bibliothèque. Rien n'est supprimé, ni là-bas ni ici. Le mot de passe est effacé du Trousseau.") : String(localized: "\(s.name) n'apparaît plus dans la bibliothèque. Rien n'est supprimé, ni là-bas ni ici.")) }
     }
 
     private func sourceRow(_ s: GameSource) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 12) {
-                Image(systemName: s.kind == .lan ? "network" : s.kind == .sftp ? "externaldrive.connected.to.line.below" : "icloud").foregroundStyle(Theme.muted).frame(width: 22)
+                Image(systemName: s.kind == .lan ? "network" : s.kind == .sftp ? "externaldrive.connected.to.line.below" : s.kind == .webdav ? "globe" : "icloud").foregroundStyle(Theme.muted).frame(width: 22)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(verbatim: s.kind == .folder ? "\(s.location) · \(s.name)" : "\(s.name) · \(s.location)").font(Theme.body(15, .medium)).foregroundStyle(Theme.text).lineLimit(2)
                     Text(verbatim: state(s)).font(Theme.body(12)).foregroundStyle(s.error == nil ? Theme.muted : Theme.error)
@@ -1054,6 +1073,9 @@ struct SourcesPage: View {
                     if s.sftp?.hostKey.isEmpty == false {
                         Button("Oublier la clé") { sources.forgetHostKey(s.id) }.font(Theme.body(13, .semibold)).foregroundStyle(Theme.warn)
                     }
+                }
+                if s.kind == .webdav {
+                    Button("Modifier") { webdavSheet = WebDAVTarget(source: s) }.font(Theme.body(13, .semibold)).foregroundStyle(Theme.accent)
                 }
                 Button("Retirer") { removing = s }.font(Theme.body(13, .semibold)).foregroundStyle(Theme.error)
             }

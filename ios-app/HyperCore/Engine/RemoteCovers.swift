@@ -292,6 +292,7 @@ final class RemoteCovers: ObservableObject {
             case .sftp: items += "\(k)\t\(r.remote)\t\(r.size)\t\(ext)\n"
             case .lan: items += "\(k)\t\(r.remote)\t\(r.size)\t\(ext)\n"
             case .folder: break
+            case .webdav: break   // no core covers call for WebDAV: the cover is read once the game is here
             }
         }
         if src.kind == .folder {
@@ -330,6 +331,8 @@ final class RemoteCovers: ObservableObject {
                         ibuilder_local_covers(it, kp, out, budget, flag, &buf, Int32(cap))
                     } } }
                 }
+            case .webdav:
+                return .success([])   // nothing read at a distance: no line, retried like a cancelled read
             }
             // cancelled: no second, larger try, and a cancel that ended in an error code (during the connect) is not a failure of these games
             // (no line = not read: tried again at the next scan, not marked « failed » for the rest of the launch)
@@ -407,6 +410,7 @@ final class RemoteCovers: ObservableObject {
         switch src.kind {
         case .lan: "Sur le réseau local"
         case .sftp: "Sur la NAS"
+        case .webdav: "Sur le WebDAV"
         case .folder: src.location
         }
     }

@@ -27,8 +27,9 @@ struct RemoteFile: Identifiable, Codable, Hashable {
 ///   The app keeps a bookmark, lists the folder (one level down) and copies a game on request.
 /// * `lan`: a HyperForge LAN server (`hc-forge-lan`), reached at the one address the user typed.
 /// * `sftp`: a NAS over SFTP (`ibuilder-sftp`): one server, its key pinned, the password or key in the Keychain.
+/// * `webdav`: a server over WebDAV (a NAS, Nextcloud): one address, the password in the Keychain.
 struct GameSource: Identifiable, Codable, Hashable {
-    enum Kind: String, Codable { case folder, lan, sftp }
+    enum Kind: String, Codable { case folder, lan, sftp, webdav }
     var id: String
     var kind: Kind
     var name: String
@@ -40,6 +41,8 @@ struct GameSource: Identifiable, Codable, Hashable {
     var error: String?
     /// sftp only
     var sftp: SFTPConfig?
+    /// webdav only
+    var webdav: WebDAVConfig?
 }
 
 struct DownloadState: Equatable {
@@ -381,6 +384,7 @@ final class SourceStore: ObservableObject {
         switch s.kind {
         case .lan: return String(localized: "Sur le réseau local")
         case .sftp: return String(localized: "Sur la NAS (SFTP)")
+        case .webdav: return String(localized: "Sur le WebDAV")
         case .folder: return s.location
         }
     }
@@ -458,6 +462,43 @@ final class SourceStore: ObservableObject {
         refresh(id)
     }
 
+    /// A server over WebDAV.  The password goes to the Keychain, never to the sources file.
+    @discardableResult
+    func addWebDAV(_ cfg: WebDAVConfig, password: String, name: String) -> String {
+        let id = "webdav" + String(Int(Date().timeIntervalSince1970))
+        let stored = WebDAVSecrets.set(password, source: id, field: "password")
+        if stored != errSecSuccess {
+            lastFailedFile = nil
+            lastFailure = String(localized: "Le Trousseau a refusé le mot de passe (code \(stored)) : il reste en mémoire jusqu'à la fermeture de l'app, et n'est écrit nulle part ; saisis-le à nouveau au prochain lancement.")
+            showFailureAlert = true
+            RunJournal.app("WebDAV : Trousseau refusé (code \(stored))")
+        }
+        sources.append(GameSource(id: id, kind: .webdav, name: name.isEmpty ? cfg.host : name, location: cfg.label, webdav: cfg))
+        save()
+        refresh(id)
+        return id
+    }
+
+    /// Edits a WebDAV server: an empty `password` keeps the one in the Keychain; an empty `name` shows the host, as `addWebDAV` does.
+    func updateWebDAV(_ id: String, _ cfg: WebDAVConfig, password: String, name: String) {
+        guard let i = sources.firstIndex(where: { $0.id == id }) else { return }
+        if !password.isEmpty {
+            let stored = WebDAVSecrets.set(password, source: id, field: "password")
+            if stored != errSecSuccess {
+                lastFailedFile = nil
+                lastFailure = String(localized: "Le Trousseau a refusé le mot de passe (code \(stored)) : il reste en mémoire jusqu'à la fermeture de l'app, et n'est écrit nulle part ; saisis-le à nouveau au prochain lancement.")
+                showFailureAlert = true
+                RunJournal.app("WebDAV : Trousseau refusé (code \(stored))")
+            }
+        }
+        sources[i].name = name.isEmpty ? cfg.host : name
+        sources[i].webdav = cfg
+        sources[i].location = cfg.label
+        sources[i].error = nil
+        save()
+        refresh(id)
+    }
+
     /// « Oublier la clé du serveur » : the pin goes; nothing is sent to that server until the user trusts a key again.
     func forgetHostKey(_ id: String) {
         guard let i = sources.firstIndex(where: { $0.id == id }), sources[i].sftp != nil else { return }
@@ -482,6 +523,7 @@ final class SourceStore: ObservableObject {
         if let c = companionChoice, c.base?.sourceId == id || c.companions.contains(where: { $0.sourceId == id }) { companionChoice = nil }
         retryCompanions?.removeAll { $0.sourceId == id }
         if source(id)?.kind == .sftp { SFTPSecrets.delete(source: id) }
+        if source(id)?.kind == .webdav { WebDAVSecrets.delete(source: id) }
         sources.removeAll { $0.id == id }
         files.removeAll { $0.sourceId == id }
         save()
@@ -513,6 +555,7 @@ final class SourceStore: ObservableObject {
                     case .folder: return Self.listFolder(src)
                     case .lan: return Self.listLAN(src, cancel: cancel)
                     case .sftp: return Self.listSFTP(src)
+                    case .webdav: return Self.listWebDAV(src)
                     }
                 }.value
                 if failure == SourceError.cancelledText { break }   // nothing of the cancelled listing is applied
@@ -549,6 +592,8 @@ final class SourceStore: ObservableObject {
                 (found, failure, note) = Self.listLAN(src, cancel: cancel)
             case .sftp:
                 (found, failure, note) = Self.listSFTP(src)
+            case .webdav:
+                (found, failure, note) = Self.listWebDAV(src)
             }
             let cancelled = failure == SourceError.cancelledText
             await MainActor.run {
@@ -645,6 +690,28 @@ final class SourceStore: ObservableObject {
         }
     }
 
+    nonisolated private static func listWebDAV(_ src: GameSource) -> ([RemoteFile], String?, String?) {
+        guard let cfg = src.webdav else { return ([], String(localized: "réglages du serveur WebDAV perdus : retire cette source et ajoute-la à nouveau"), nil) }
+        guard let password = WebDAVSecrets.get(source: src.id, field: "password") else {
+            return ([], String(localized: "le mot de passe n'est plus dans le Trousseau : ouvre la source et saisis-le à nouveau"), nil)
+        }
+        switch WebDAV.list(cfg, password: password) {
+        case .failure(let e): return ([], e.localizedDescription, nil)
+        case .success(let l):
+            var out: [RemoteFile] = []
+            var ignored = 0
+            var seen = Set<String>()
+            for f in l.files {
+                let name = (f.rel as NSString).lastPathComponent
+                guard GameImport.isGameFile(name), !name.hasSuffix(".part") else { ignored += 1; continue }
+                guard seen.insert(name.lowercased()).inserted else { continue }
+                out.append(RemoteFile(sourceId: src.id, name: name, display: (name as NSString).deletingPathExtension, size: f.size,
+                                      remote: f.path, titleId: FolderScan.titleId(in: name)))
+            }
+            return (out, nil, l.note)
+        }
+    }
+
     nonisolated static func providerName(of url: URL) -> String {
         let p = url.path
         if p.contains("com~apple~CloudDocs") || p.contains("iCloud") { return "iCloud Drive" }
@@ -673,6 +740,11 @@ final class SourceStore: ObservableObject {
     private func remainingBytes(for file: RemoteFile, src: GameSource) -> Int64 {
         if src.kind == .sftp {
             let partPath = Engine.documents.appendingPathComponent("tmp/sftp/\(src.id)/\(file.name).part").path
+            let existing = Self.liveFileSize(atPath: partPath)
+            return max(0, file.size - existing)
+        }
+        if src.kind == .webdav {
+            let partPath = Engine.documents.appendingPathComponent("tmp/webdav/\(src.id)/\(file.name).part").path
             let existing = Self.liveFileSize(atPath: partPath)
             return max(0, file.size - existing)
         }
@@ -886,6 +958,7 @@ final class SourceStore: ObservableObject {
                 case .folder: try Self.downloadFromFolder(file, src: src, cancel: flag, progress: report)
                 case .lan: try Self.downloadFromLAN(file, src: src, cancel: flag, progress: report)
                 case .sftp: try Self.downloadFromSFTP(file, src: src, cancel: flag, progress: report)
+                case .webdav: try Self.downloadFromWebDAV(file, src: src, cancel: flag, progress: report)
                 }
             } catch {
                 failure = error.localizedDescription
@@ -994,6 +1067,29 @@ final class SourceStore: ObservableObject {
         }
         if rc == SFTP.cancelled { throw SourceError(text: SourceError.cancelledText) }
         if rc != 0 { throw SourceError(text: String(localized: "\(Engine.lastError()) (la reprise est possible : relance le téléchargement)")) }
+        let dest = Engine.gamesDir.appendingPathComponent(file.name)
+        try? FileManager.default.createDirectory(at: Engine.gamesDir, withIntermediateDirectories: true)
+        try? FileManager.default.removeItem(at: dest)
+        try FileManager.default.moveItem(at: part, to: dest)
+    }
+
+    /// The part lives in `tmp/webdav/<source>/`, as the NAS one does, so a cut connection (or a cancel) is continued by the
+    /// next download of that file; progress is the size of the part, read twice a second while the (blocking) call runs.
+    nonisolated private static func downloadFromWebDAV(_ file: RemoteFile, src: GameSource, cancel: CancelFlag,
+                                                       progress: @escaping (Int64, Int64) -> Void) throws {
+        guard let cfg = src.webdav else { throw SourceError(text: String(localized: "réglages du serveur WebDAV perdus : retire cette source et ajoute-la à nouveau")) }
+        guard let password = WebDAVSecrets.get(source: src.id, field: "password") else { throw SourceError(text: String(localized: "le mot de passe n'est plus dans le Trousseau")) }
+        let tmp = Engine.documents.appendingPathComponent("tmp/webdav/\(src.id)", isDirectory: true)
+        try? FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
+        let part = tmp.appendingPathComponent(file.name + ".part")
+        let rc = cancel.bridgingToCore(partPath: part.path, total: file.size, progress: progress) { flag in
+            WebDAV.download(cfg, password: password, remote: file.remote, part: part.path, cancel: flag)
+        }
+        if rc == SFTP.cancelled { throw SourceError(text: SourceError.cancelledText) }
+        if rc != 0 {
+            let detail = WebDAV.takeDownloadError(forPart: part.path) ?? String(localized: "réponse illisible du serveur")
+            throw SourceError(text: String(localized: "\(detail) (la reprise est possible : relance le téléchargement)"))
+        }
         let dest = Engine.gamesDir.appendingPathComponent(file.name)
         try? FileManager.default.createDirectory(at: Engine.gamesDir, withIntermediateDirectories: true)
         try? FileManager.default.removeItem(at: dest)

@@ -134,7 +134,7 @@ struct PadSidebar: View {
     }
 
     private func sourceRow(_ s: GameSource) -> some View {
-        let symbol = s.kind == .sftp ? "server.rack" : s.kind == .lan ? "network" : "icloud"
+        let symbol = s.kind == .sftp ? "server.rack" : s.kind == .lan ? "network" : s.kind == .webdav ? "globe" : "icloud"
         return Button { shelf.requestedTab = "Sources" } label: {
             HStack(spacing: 12) {
                 Image(systemName: symbol).font(.system(size: 16)).foregroundStyle(Theme.accent).frame(width: 24)

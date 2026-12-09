@@ -6674,3 +6674,44 @@
 
 /* Settings/SettingsHome.swift */
 "…" = "…";
+
+/* Engine/Sources.swift */
+"Sur le WebDAV" = "Sur le WebDAV";
+
+/* Engine/WebDAV.swift */
+"écriture impossible : %@" = "écriture impossible : %@";
+"le serveur WebDAV a refusé le mot de passe" = "le serveur WebDAV a refusé le mot de passe";
+"fichier introuvable sur le serveur WebDAV" = "fichier introuvable sur le serveur WebDAV";
+"le serveur WebDAV a répondu %lld" = "le serveur WebDAV a répondu %lld";
+"serveur WebDAV injoignable : %@" = "serveur WebDAV injoignable : %@";
+"téléchargement incomplet (%lld sur %lld octets)" = "téléchargement incomplet (%lld sur %lld octets)";
+"dossier introuvable sur le serveur WebDAV : %@" = "dossier introuvable sur le serveur WebDAV : %@";
+
+/* Engine/Sources.swift */
+"Le Trousseau a refusé le mot de passe (code %d) : il reste en mémoire jusqu'à la fermeture de l'app, et n'est écrit nulle part ; saisis-le à nouveau au prochain lancement." = "Le Trousseau a refusé le mot de passe (code %d) : il reste en mémoire jusqu'à la fermeture de l'app, et n'est écrit nulle part ; saisis-le à nouveau au prochain lancement.";
+"réglages du serveur WebDAV perdus : retire cette source et ajoute-la à nouveau" = "réglages du serveur WebDAV perdus : retire cette source et ajoute-la à nouveau";
+"le mot de passe n'est plus dans le Trousseau : ouvre la source et saisis-le à nouveau" = "le mot de passe n'est plus dans le Trousseau : ouvre la source et saisis-le à nouveau";
+"le mot de passe n'est plus dans le Trousseau" = "le mot de passe n'est plus dans le Trousseau";
+
+/* Engine/SourceTransfers.swift */
+"un serveur WebDAV ne reçoit rien" = "un serveur WebDAV ne reçoit rien";
+"Identifiants WebDAV manquants." = "Identifiants WebDAV manquants.";
+
+/* Settings/SettingsHome.swift */
+"WebDAV" = "WebDAV";
+"Un serveur WebDAV (la fonction WebDAV d'une NAS, Nextcloud, un partage Apache ou nginx) : adresse, utilisateur et mot de passe, ce dernier dans le Trousseau de cet %@. Les jeux se téléchargent, ils ne s'y envoient pas." = "Un serveur WebDAV (la fonction WebDAV d'une NAS, Nextcloud, un partage Apache ou nginx) : adresse, utilisateur et mot de passe, ce dernier dans le Trousseau de cet %@. Les jeux se téléchargent, ils ne s'y envoient pas.";
+"Ajouter un serveur WebDAV…" = "Ajouter un serveur WebDAV…";
+"%@ n'apparaît plus dans la bibliothèque. Rien n'est supprimé, ni là-bas ni ici. Le mot de passe est effacé du Trousseau." = "%@ n'apparaît plus dans la bibliothèque. Rien n'est supprimé, ni là-bas ni ici. Le mot de passe est effacé du Trousseau.";
+
+/* Settings/WebDAVSetup.swift */
+"Ajouter un serveur WebDAV" = "Ajouter un serveur WebDAV";
+"Modifier le serveur WebDAV" = "Modifier le serveur WebDAV";
+"Adresse du serveur" = "Adresse du serveur";
+"Certificat auto-signé" = "Certificat auto-signé";
+"Faire confiance au certificat de ce serveur, même auto-signé." = "Faire confiance au certificat de ce serveur, même auto-signé.";
+"Connexion non chiffrée (http) : le mot de passe circule en clair sur le réseau local." = "Connexion non chiffrée (http) : le mot de passe circule en clair sur le réseau local.";
+"Tester la connexion" = "Tester la connexion";
+"1 jeu trouvé sur le serveur" = "1 jeu trouvé sur le serveur";
+"%lld jeux trouvés sur le serveur" = "%lld jeux trouvés sur le serveur";
+"Chemin (ex. /dav/Jeux)" = "Chemin (ex. /dav/Jeux)";
+"Un serveur WebDAV (la fonction WebDAV d'une NAS, Nextcloud, un partage Apache ou nginx). Le mot de passe reste uniquement dans le Trousseau de cet %@." = "Un serveur WebDAV (la fonction WebDAV d'une NAS, Nextcloud, un partage Apache ou nginx). Le mot de passe reste uniquement dans le Trousseau de cet %@.";

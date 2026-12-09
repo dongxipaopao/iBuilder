@@ -2266,3 +2266,32 @@ InfoPlist	CFBundleDisplayName	iBuilderNX	-	translate	Support/Info.plist
 InfoPlist	CFBundleName	iBuilderNX	-	translate	Support/Info.plist
 InfoPlist	NSLocalNetworkUsageDescription	iBuilderNX utilise le réseau local pour le multijoueur local (trouver les autres joueurs sur le même Wi-Fi) et pour joindre le serveur de jeux HyperForge dont tu saisis l'adresse.	-	translate	Support/Info.plist
 InfoPlist	NSPhotoLibraryAddUsageDescription	iBuilderNX enregistre dans Photos les captures et vidéos que tu prends depuis le menu du jeu. Il ne lit pas ta photothèque.	-	translate	Support/Info.plist
+Localizable	Sur le WebDAV	Sur le WebDAV	-	translate	Engine/Sources.swift:387
+Localizable	écriture impossible : %@	écriture impossible : %@	%@	translate	Engine/WebDAV.swift:246
+Localizable	le serveur WebDAV a refusé le mot de passe	le serveur WebDAV a refusé le mot de passe	-	translate	Engine/WebDAV.swift:285
+Localizable	fichier introuvable sur le serveur WebDAV	fichier introuvable sur le serveur WebDAV	-	translate	Engine/WebDAV.swift:286
+Localizable	le serveur WebDAV a répondu %lld	le serveur WebDAV a répondu %lld	%lld	translate	Engine/WebDAV.swift:289
+Localizable	serveur WebDAV injoignable : %@	serveur WebDAV injoignable : %@	%@	translate	Engine/WebDAV.swift:291
+Localizable	téléchargement incomplet (%lld sur %lld octets)	téléchargement incomplet (%lld sur %lld octets)	%lld %lld	translate	Engine/WebDAV.swift:294
+Localizable	dossier introuvable sur le serveur WebDAV : %@	dossier introuvable sur le serveur WebDAV : %@	%@	translate	Engine/WebDAV.swift:325
+Localizable	Le Trousseau a refusé le mot de passe (code %d) : il reste en mémoire jusqu'à la fermeture de l'app, et n'est écrit nulle part ; saisis-le à nouveau au prochain lancement.	Le Trousseau a refusé le mot de passe (code %d) : il reste en mémoire jusqu'à la fermeture de l'app, et n'est écrit nulle part ; saisis-le à nouveau au prochain lancement.	%d	translate	Engine/Sources.swift:472
+Localizable	réglages du serveur WebDAV perdus : retire cette source et ajoute-la à nouveau	réglages du serveur WebDAV perdus : retire cette source et ajoute-la à nouveau	-	translate	Engine/Sources.swift:694
+Localizable	le mot de passe n'est plus dans le Trousseau : ouvre la source et saisis-le à nouveau	le mot de passe n'est plus dans le Trousseau : ouvre la source et saisis-le à nouveau	-	translate	Engine/Sources.swift:696
+Localizable	le mot de passe n'est plus dans le Trousseau	le mot de passe n'est plus dans le Trousseau	-	translate	Engine/Sources.swift:1081
+Localizable	un serveur WebDAV ne reçoit rien	un serveur WebDAV ne reçoit rien	-	translate	Engine/SourceTransfers.swift:179
+Localizable	Identifiants WebDAV manquants.	Identifiants WebDAV manquants.	-	translate	Engine/SourceTransfers.swift:676
+Localizable	WebDAV	WebDAV	-	neutral	Settings/SettingsHome.swift:1013
+Localizable	Un serveur WebDAV (la fonction WebDAV d'une NAS, Nextcloud, un partage Apache ou nginx) : adresse, utilisateur et mot de passe, ce dernier dans le Trousseau de cet %@. Les jeux se téléchargent, ils ne s'y envoient pas.	Un serveur WebDAV (la fonction WebDAV d'une NAS, Nextcloud, un partage Apache ou nginx) : adresse, utilisateur et mot de passe, ce dernier dans le Trousseau de cet %@. Les jeux se téléchargent, ils ne s'y envoient pas.	%@	translate	Settings/SettingsHome.swift:1016
+Localizable	Ajouter un serveur WebDAV…	Ajouter un serveur WebDAV…	-	translate	Settings/SettingsHome.swift:1022
+Localizable	%@ n'apparaît plus dans la bibliothèque. Rien n'est supprimé, ni là-bas ni ici. Le mot de passe est effacé du Trousseau.	%@ n'apparaît plus dans la bibliothèque. Rien n'est supprimé, ni là-bas ni ici. Le mot de passe est effacé du Trousseau.	%@	translate	Settings/SettingsHome.swift:1048
+Localizable	Ajouter un serveur WebDAV	Ajouter un serveur WebDAV	-	translate	Settings/WebDAVSetup.swift:3
+Localizable	Modifier le serveur WebDAV	Modifier le serveur WebDAV	-	translate	Settings/WebDAVSetup.swift:55
+Localizable	Adresse du serveur	Adresse du serveur	-	translate	Settings/WebDAVSetup.swift:91
+Localizable	Certificat auto-signé	Certificat auto-signé	-	translate	Settings/WebDAVSetup.swift:101
+Localizable	Faire confiance au certificat de ce serveur, même auto-signé.	Faire confiance au certificat de ce serveur, même auto-signé.	-	translate	Settings/WebDAVSetup.swift:102
+Localizable	Connexion non chiffrée (http) : le mot de passe circule en clair sur le réseau local.	Connexion non chiffrée (http) : le mot de passe circule en clair sur le réseau local.	-	translate	Settings/WebDAVSetup.swift:111
+Localizable	Tester la connexion	Tester la connexion	-	translate	Settings/WebDAVSetup.swift:118
+Localizable	1 jeu trouvé sur le serveur	1 jeu trouvé sur le serveur	-	translate	Settings/WebDAVSetup.swift:293
+Localizable	%lld jeux trouvés sur le serveur	%lld jeux trouvés sur le serveur	%lld	translate	Settings/WebDAVSetup.swift:294
+Localizable	Chemin (ex. /dav/Jeux)	Chemin (ex. /dav/Jeux)	-	translate	Settings/WebDAVSetup.swift:184
+Localizable	Un serveur WebDAV (la fonction WebDAV d'une NAS, Nextcloud, un partage Apache ou nginx). Le mot de passe reste uniquement dans le Trousseau de cet %@.	Un serveur WebDAV (la fonction WebDAV d'une NAS, Nextcloud, un partage Apache ou nginx). Le mot de passe reste uniquement dans le Trousseau de cet %@.	%@	translate	Settings/WebDAVSetup.swift:60
