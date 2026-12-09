@@ -1129,7 +1129,6 @@
 "Aucune sauvegarde à partager pour l'instant." = "Aucune sauvegarde à partager pour l'instant.";
 
 /* Engine/SourceTransfers.swift */
-"Aucune source ne peut recevoir : ajoute une NAS (SFTP) ou un dossier dans Réglages › Sources." = "Aucune source ne peut recevoir : ajoute une NAS (SFTP) ou un dossier dans Réglages › Sources.";
 
 /* Engine/ChainRunner.swift */
 "Aucune surface d'affichage n'est prête : ferme cet écran et relance le jeu." = "Aucune surface d'affichage n'est prête : ferme cet écran et relance le jeu.";
@@ -3655,7 +3654,6 @@
 "Mémoire −" = "Mémoire −";
 
 /* Library/ExportSheet.swift */
-"NAS" = "NAS";
 
 /* Settings/SFTPSetup.swift */
 "NAS (SFTP)" = "NAS (SFTP)";
@@ -6694,7 +6692,6 @@
 "le mot de passe n'est plus dans le Trousseau" = "le mot de passe n'est plus dans le Trousseau";
 
 /* Engine/SourceTransfers.swift */
-"un serveur WebDAV ne reçoit rien" = "un serveur WebDAV ne reçoit rien";
 "Identifiants WebDAV manquants." = "Identifiants WebDAV manquants.";
 
 /* Settings/SettingsHome.swift */
@@ -6715,3 +6712,8 @@
 "%lld jeux trouvés sur le serveur" = "%lld jeux trouvés sur le serveur";
 "Chemin (ex. /dav/Jeux)" = "Chemin (ex. /dav/Jeux)";
 "Un serveur WebDAV (la fonction WebDAV d'une NAS, Nextcloud, un partage Apache ou nginx). Le mot de passe reste uniquement dans le Trousseau de cet %@." = "Un serveur WebDAV (la fonction WebDAV d'une NAS, Nextcloud, un partage Apache ou nginx). Le mot de passe reste uniquement dans le Trousseau de cet %@.";
+"Dossier de destination" = "Dossier de destination";
+"Envoyer dans %@" = "Envoyer dans %@";
+"lecture impossible: %@" = "lecture impossible: %@";
+"plus de place sur le serveur WebDAV" = "plus de place sur le serveur WebDAV";
+"Aucune source ne peut recevoir : ajoute une NAS (SFTP), un serveur WebDAV ou un dossier dans Réglages › Sources." = "Aucune source ne peut recevoir : ajoute une NAS (SFTP), un serveur WebDAV ou un dossier dans Réglages › Sources.";

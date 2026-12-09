@@ -300,7 +300,6 @@
 "Aucune sauvegarde : une partie en crée une." = "No save: playing a game creates one.";
 "Aucune sauvegarde à copier pour l'instant." = "No save to copy yet.";
 "Aucune sauvegarde à partager pour l'instant." = "No save to share yet.";
-"Aucune source ne peut recevoir : ajoute une NAS (SFTP) ou un dossier dans Réglages › Sources." = "No source can receive: add a NAS (SFTP) or a folder in Settings › Sources.";
 "Aucune surface d'affichage n'est prête : ferme cet écran et relance le jeu." = "No display surface is ready: close this screen and start the game again.";
 "Auto" = "Auto";
 "Auto : la résolution suit la charge, dans les bornes du jeu. Seuls Ocarina of Time et NieR:Automata savent le faire ; ailleurs, MetalFX agrandit sans changer la taille de la 3D." = "Auto: the resolution follows the load, within the game's own limits. Only Ocarina of Time and NieR:Automata can do this; elsewhere MetalFX scales up without changing the 3D size.";
@@ -916,7 +915,6 @@
 "Mémoire insuffisante" = "Insufficient memory";
 "Mémoire étendue" = "Extended memory";
 "Mémoire −" = "Memory −";
-"NAS" = "NAS";
 "NAS (SFTP)" = "NAS (SFTP)";
 "NAS / Cloud" = "NAS / Cloud";
 "Navigation" = "Navigation";
@@ -2245,7 +2243,6 @@
 "réglages du serveur WebDAV perdus : retire cette source et ajoute-la à nouveau" = "WebDAV server settings lost: remove this source and add it again";
 "le mot de passe n'est plus dans le Trousseau : ouvre la source et saisis-le à nouveau" = "the password is no longer in the Keychain: open the source and enter it again";
 "le mot de passe n'est plus dans le Trousseau" = "the password is no longer in the Keychain";
-"un serveur WebDAV ne reçoit rien" = "a WebDAV server receives nothing";
 "Identifiants WebDAV manquants." = "Missing WebDAV credentials.";
 "WebDAV" = "WebDAV";
 "Un serveur WebDAV (la fonction WebDAV d'une NAS, Nextcloud, un partage Apache ou nginx) : adresse, utilisateur et mot de passe, ce dernier dans le Trousseau de cet %@. Les jeux se téléchargent, ils ne s'y envoient pas." = "A WebDAV server (a NAS's WebDAV feature, Nextcloud, an Apache or nginx share): address, user and password, the password in the Keychain of this %@. Games are downloaded from it, not sent to it.";
@@ -2262,3 +2259,8 @@
 "%lld jeux trouvés sur le serveur" = "%lld games found on the server";
 "Chemin (ex. /dav/Jeux)" = "Path (e.g. /dav/Games)";
 "Un serveur WebDAV (la fonction WebDAV d'une NAS, Nextcloud, un partage Apache ou nginx). Le mot de passe reste uniquement dans le Trousseau de cet %@." = "A WebDAV server (a NAS's WebDAV feature, Nextcloud, an Apache or nginx share). The password stays only in the Keychain of this %@.";
+"Dossier de destination" = "Destination folder";
+"Envoyer dans %@" = "Send to %@";
+"lecture impossible: %@" = "cannot read: %@";
+"plus de place sur le serveur WebDAV" = "no space left on the WebDAV server";
+"Aucune source ne peut recevoir : ajoute une NAS (SFTP), un serveur WebDAV ou un dossier dans Réglages › Sources." = "No source can receive: add a NAS (SFTP), a WebDAV server or a folder in Settings › Sources.";

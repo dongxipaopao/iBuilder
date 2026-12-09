@@ -300,7 +300,6 @@
 "Aucune sauvegarde : une partie en crée une." = "没有存档：玩一局游戏就会创建。";
 "Aucune sauvegarde à copier pour l'instant." = "暂无可复制的存档。";
 "Aucune sauvegarde à partager pour l'instant." = "暂无可分享的存档。";
-"Aucune source ne peut recevoir : ajoute une NAS (SFTP) ou un dossier dans Réglages › Sources." = "没有可接收的来源：请在「设置」›「来源」中添加 NAS（SFTP）或文件夹。";
 "Aucune surface d'affichage n'est prête : ferme cet écran et relance le jeu." = "没有可用的显示画面：请关闭此屏幕，然后重新启动游戏。";
 "Auto" = "自动";
 "Auto : la résolution suit la charge, dans les bornes du jeu. Seuls Ocarina of Time et NieR:Automata savent le faire ; ailleurs, MetalFX agrandit sans changer la taille de la 3D." = "自动：分辨率随负载变化，范围由游戏自身决定。只有《塞尔达传说：时之笛》和《尼尔：机械纪元》支持；其他游戏中 MetalFX 只放大画面，不改变 3D 尺寸。";
@@ -916,7 +915,6 @@
 "Mémoire insuffisante" = "内存不足";
 "Mémoire étendue" = "扩展内存";
 "Mémoire −" = "内存 −";
-"NAS" = "NAS";
 "NAS (SFTP)" = "NAS（SFTP）";
 "NAS / Cloud" = "NAS / 云端";
 "Navigation" = "导航";
@@ -2245,7 +2243,6 @@
 "réglages du serveur WebDAV perdus : retire cette source et ajoute-la à nouveau" = "WebDAV 服务器设置丢失：请移除此来源并重新添加";
 "le mot de passe n'est plus dans le Trousseau : ouvre la source et saisis-le à nouveau" = "密码已不在钥匙串中：请打开此来源并重新输入";
 "le mot de passe n'est plus dans le Trousseau" = "密码已不在钥匙串中";
-"un serveur WebDAV ne reçoit rien" = "WebDAV 服务器不接收文件";
 "Identifiants WebDAV manquants." = "缺少 WebDAV 登录信息。";
 "WebDAV" = "WebDAV";
 "Un serveur WebDAV (la fonction WebDAV d'une NAS, Nextcloud, un partage Apache ou nginx) : adresse, utilisateur et mot de passe, ce dernier dans le Trousseau de cet %@. Les jeux se téléchargent, ils ne s'y envoient pas." = "一台 WebDAV 服务器（NAS 的 WebDAV 功能、Nextcloud、Apache 或 nginx 共享）：地址、用户名和密码，密码存放在这台 %@ 的钥匙串中。游戏从服务器下载，不会上传到服务器。";
@@ -2262,3 +2259,8 @@
 "%lld jeux trouvés sur le serveur" = "在服务器上找到 %lld 个游戏";
 "Chemin (ex. /dav/Jeux)" = "路径（例如 /dav/Jeux）";
 "Un serveur WebDAV (la fonction WebDAV d'une NAS, Nextcloud, un partage Apache ou nginx). Le mot de passe reste uniquement dans le Trousseau de cet %@." = "一台 WebDAV 服务器（NAS 的 WebDAV 功能、Nextcloud、Apache 或 nginx 共享）。密码仅存放在这台 %@ 的钥匙串中。";
+"Dossier de destination" = "目标文件夹";
+"Envoyer dans %@" = "发送到 %@";
+"lecture impossible: %@" = "无法读取：%@";
+"plus de place sur le serveur WebDAV" = "WebDAV 服务器空间不足";
+"Aucune source ne peut recevoir : ajoute une NAS (SFTP), un serveur WebDAV ou un dossier dans Réglages › Sources." = "没有来源可以接收：在设置 › 来源中添加 NAS（SFTP）、WebDAV 服务器或文件夹。";

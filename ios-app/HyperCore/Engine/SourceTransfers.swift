@@ -4,12 +4,15 @@ import Darwin
 
 // MARK: - Sending a file to a source (NAS over SFTP, or a Files folder)
 
-/// What the reference app's `Nas.Upload` does, for the two sources that can be written to:
+/// What the reference app's `Nas.Upload` does, for the sources that can be written to:
 ///
 /// * a NAS over SFTP: the bytes go to `<name>.part` on the server, renamed once they are all there (the old file stays until then); a part left by a cut
 ///   connection is continued; a read-only folder, a full disk and a cancel each have their own words (`ibuilder_sftp_upload`, crates/ibuilder-sftp);
 /// * a folder chosen in the Files app (iCloud Drive, a mounted share...): a copy with progress through its security-scoped bookmark, written to `<name>.part`
-///   then renamed, with the permission and the space errors named.
+///   then renamed, with the permission and the space errors named;
+/// * a WebDAV server: one PUT streamed from the file, its folders made first (`WebDAV.upload`).  Sent from the interface, the destination
+///   folder is chosen on the server at send time (`WebDAVFolderPicker`) and the file lands there under its own name; sent from code
+///   without a folder, it follows the same paths as the other sources, under the source's folder.
 ///
 /// What goes where, under the source's folder: an exported app → `Exports/<name>`; a game file → `<name>` (it is then listed as a game of that source, so another
 /// iPhone can download it); a save backup → `SaveBackups/<Game> [<title id>]/<date> <origin>.zip`.  `Exports` and `SaveBackups` are the folders the listing
@@ -72,14 +75,15 @@ final class UploadStore: ObservableObject {
     @Published var last: UploadResult?
     private var cancels: [String: CancelFlag] = [:]
 
-    /// The sources a file can be sent to: a NAS whose key is pinned and whose secret is stored, and a Files folder with its bookmark.
+    /// The sources a file can be sent to: a NAS whose key is pinned and whose secret is stored, a Files folder with its
+    /// bookmark, and a WebDAV server whose password is stored.
     var targets: [GameSource] {
         SourceStore.shared.sources.filter { s in
             switch s.kind {
             case .sftp: return s.sftp?.isComplete == true && s.sftp?.hostKey.isEmpty == false && SFTPSecrets.hasSecret(source: s.id)
             case .folder: return s.bookmark != nil
             case .lan: return false
-            case .webdav: return false
+            case .webdav: return s.webdav?.isComplete == true && WebDAVSecrets.hasSecret(source: s.id)
             }
         }
     }
@@ -116,8 +120,9 @@ final class UploadStore: ObservableObject {
     }
 
     /// Sends `file` (a file, or for a save a folder that is zipped first) to the source.  `components` is where it goes under the source's folder (default: by kind, under
-    /// its own name).  `scoped`: `file` came from a picker, whose security scope is held for the transfer.
-    func upload(file: URL, kind: UploadKind, title: String? = nil, components: [String]? = nil, to sourceId: String, scoped: Bool = false, onComplete: (@MainActor (Bool) -> Void)? = nil) {
+    /// its own name).  `scoped`: `file` came from a picker, whose security scope is held for the transfer.  `webdavFolder`: a WebDAV send
+    /// goes to this folder of the server (chosen in `WebDAVFolderPicker`) under the file's own name, instead of the path above.
+    func upload(file: URL, kind: UploadKind, title: String? = nil, components: [String]? = nil, to sourceId: String, scoped: Bool = false, webdavFolder: String? = nil, onComplete: (@MainActor (Bool) -> Void)? = nil) {
         let key = Self.key(file: file, kind: kind)
         let jobId = key + "|" + sourceId
         guard jobs[jobId] == nil, let src = SourceStore.shared.source(sourceId) else { return }
@@ -176,7 +181,7 @@ final class UploadStore: ObservableObject {
                 case .sftp: where_ = try Self.sendSFTP(local, src: src, parts: parts, cancel: flag, progress: report)
                 case .folder: where_ = try Self.sendFolder(local, src: src, parts: parts, cancel: flag, progress: report)
                 case .lan: throw SourceError(text: String(localized: "un serveur du réseau local ne reçoit rien"))
-                case .webdav: throw SourceError(text: String(localized: "un serveur WebDAV ne reçoit rien"))
+                case .webdav: where_ = try Self.sendWebDAV(local, src: src, parts: parts, folder: webdavFolder, cancel: flag, progress: report)
                 }
                 if let sidecar { SaveSidecar.send(sidecar, tree: tree, src: src, cancel: flag) }
                 outcome = UploadResult(key: key, ok: true, text: String(localized: "Envoyé : \(name) → \(src.name) (\(where_))."))
@@ -275,6 +280,61 @@ final class UploadStore: ObservableObject {
         if rc != 0 {
             let core = Engine.lastError()
             throw SourceError(text: rc == SFTPUpload.noSpace || rc == SFTPUpload.permission ? core : String(localized: "\(core) (la reprise est possible : relance l'envoi)"))
+        }
+        return remote
+    }
+
+    // MARK: A WebDAV server
+
+    /// Returns where it went, for the message.  With a `folder` (the one the user picked on the server), the file lands
+    /// directly in it under its own name; without one, `parts` go under the source's folder, as on the NAS.
+    nonisolated private static func sendWebDAV(_ local: URL, src: GameSource, parts: [String], folder: String?, cancel: CancelFlag,
+                                       progress: @escaping @Sendable (Int64, Int64) -> Void) throws -> String {
+        guard let cfg = src.webdav else { throw SourceError(text: String(localized: "réglages du serveur WebDAV perdus : retire cette source et ajoute-la à nouveau")) }
+        guard let password = WebDAVSecrets.get(source: src.id, field: "password") else { throw SourceError(text: String(localized: "le mot de passe n'est plus dans le Trousseau")) }
+        let remote: String
+        if let folder {
+            let base = WebDAV.normalizedPath(folder)
+            let name = parts.last ?? local.lastPathComponent
+            remote = base == "/" ? "/\(name)" : "\(base)/\(name)"
+        } else {
+            var path = WebDAV.rootPath(cfg)
+            for p in parts { path = path == "/" ? "/\(p)" : "\(path)/\(p)" }
+            remote = path
+        }
+        let stop = CancelFlag()
+        let watcherGroup = DispatchGroup()
+        let flag = UnsafeMutablePointer<Int32>.allocate(capacity: 1)
+        flag.initialize(to: 0)
+        let prog = UnsafeMutablePointer<Int64>.allocate(capacity: 2)
+        prog.initialize(repeating: 0, count: 2)
+        defer {
+            stop.set()
+            watcherGroup.wait()
+            flag.deallocate()
+            prog.deallocate()
+        }
+        watcherGroup.enter()
+        let watcher = Thread {
+            defer { watcherGroup.leave() }
+            while !stop.isSet {
+                if cancel.isSet { flag.pointee = 1 }
+                progress(prog[0], prog[1])
+                for _ in 0..<5 {
+                    if stop.isSet { break }
+                    Thread.sleep(forTimeInterval: 0.05)
+                }
+            }
+        }
+        watcher.start()
+        let rc = WebDAV.upload(cfg, password: password, local: local.path, remote: remote, cancel: flag, progress: prog)
+        stop.set()
+        watcherGroup.wait()
+        progress(prog[0], prog[1])
+        if rc == SFTP.cancelled { throw SourceError(text: SourceError.cancelledText) }
+        if rc != 0 {
+            let detail = WebDAV.takeUploadError(forLocal: local.path) ?? String(localized: "réponse illisible du serveur")
+            throw SourceError(text: detail)
         }
         return remote
     }
@@ -408,6 +468,8 @@ struct SendToSourceMenu<Label: View>: View {
     @ViewBuilder var label: () -> Label
     @ObservedObject private var store = UploadStore.shared
     @ObservedObject private var sources = SourceStore.shared
+    /// a WebDAV target is not sent to at once: its destination folder is picked on the server first
+    @State private var webdavPick: GameSource?
 
     var body: some View {
         let key = UploadStore.key(file: file, kind: kind)
@@ -425,14 +487,22 @@ struct SendToSourceMenu<Label: View>: View {
                 let targets = store.targets
                 Menu {
                     if targets.isEmpty {
-                        Text("Aucune source ne peut recevoir : ajoute une NAS (SFTP) ou un dossier dans Réglages › Sources.")
+                        Text("Aucune source ne peut recevoir : ajoute une NAS (SFTP), un serveur WebDAV ou un dossier dans Réglages › Sources.")
                     }
                     ForEach(targets) { s in
-                        Button { store.upload(file: file, kind: kind, title: title, components: components, to: s.id, scoped: scoped) } label: {
-                            SwiftUI.Label("\(s.name) · \(s.location)", systemImage: s.kind == .sftp ? "externaldrive.connected.to.line.below" : "folder")
+                        Button {
+                            if s.kind == .webdav { webdavPick = s }
+                            else { store.upload(file: file, kind: kind, title: title, components: components, to: s.id, scoped: scoped) }
+                        } label: {
+                            SwiftUI.Label("\(s.name) · \(s.location)", systemImage: s.kind == .sftp ? "externaldrive.connected.to.line.below" : s.kind == .webdav ? "globe" : "folder")
                         }
                     }
                 } label: { label() }
+            }
+        }
+        .sheet(item: $webdavPick) { src in
+            WebDAVFolderPicker(source: src) { folder in
+                store.upload(file: file, kind: kind, title: title, components: components, to: src.id, scoped: scoped, webdavFolder: folder)
             }
         }
         .alert(store.last?.ok == false ? "Envoi impossible" : "Envoi", isPresented: Binding(get: { store.last?.key == key }, set: { if !$0 { store.last = nil } })) {
