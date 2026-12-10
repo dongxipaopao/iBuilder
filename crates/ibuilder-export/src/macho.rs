@@ -101,6 +101,122 @@ fn tvos_absent_framework(install_name: &str) -> bool {
     })
 }
 
+/// Whether an install name names a library the OS ships, as opposed to one bundled in the package
+/// (`@rpath/...`, `@executable_path/...`). Only the OS libraries differ between iOS and tvOS, so
+/// only their imports are weakened below; a bundled library is shipped exactly as built, and a
+/// missing symbol there is a real defect that should keep failing loudly.
+fn system_library(install_name: &str) -> bool {
+    install_name.starts_with("/System/Library/") || install_name.starts_with("/usr/lib/")
+}
+
+/// Whether dyld library ordinal `ordinal` (1-based, in load-command order) names a system library.
+/// The special ordinals (0 = self, negative = main executable / flat / weak lookup) never do.
+fn ordinal_is_system(libraries: &[bool], ordinal: i64) -> bool {
+    ordinal >= 1 && libraries.get(ordinal as usize - 1) == Some(&true)
+}
+
+/// Reads one ULEB128 at `*pos`, advancing it; `None` on truncation or overflow.
+fn read_uleb(bytes: &[u8], pos: &mut usize) -> Option<u64> {
+    let mut value: u64 = 0;
+    let mut shift = 0;
+    loop {
+        let byte = *bytes.get(*pos)?;
+        *pos += 1;
+        if shift == 63 && byte > 1 {
+            return None;
+        }
+        value |= ((byte & 0x7F) as u64) << shift;
+        if byte & 0x80 == 0 {
+            return Some(value);
+        }
+        shift += 7;
+        if shift >= 64 {
+            return None;
+        }
+    }
+}
+
+/// Reads one SLEB128 at `*pos`, advancing it; only its length matters here.
+fn skip_sleb(bytes: &[u8], pos: &mut usize) -> Option<()> {
+    loop {
+        let byte = *bytes.get(*pos)?;
+        *pos += 1;
+        if byte & 0x80 == 0 {
+            return Some(());
+        }
+    }
+}
+
+/// Weakens every system-library import in one dyld bind opcode stream (bind, lazy bind or weak
+/// bind), in place: the `BIND_SYMBOL_FLAGS_WEAK_IMPORT` bit of each
+/// `BIND_OPCODE_SET_SYMBOL_TRAILING_FLAGS_IMM` whose current library ordinal is a system library.
+/// The stream is walked fully first and only patched when it parses end to end, so a malformed
+/// stream is left byte-identical rather than half-patched.
+fn weaken_bind_stream(bytes: &mut [u8], libraries: &[bool]) -> bool {
+    const BIND_SYMBOL_FLAGS_WEAK_IMPORT: u8 = 0x1;
+    let mut patch_at: Vec<usize> = Vec::new();
+    let mut ordinal: i64 = 0;
+    let mut pos = 0usize;
+    while pos < bytes.len() {
+        let at = pos;
+        let byte = bytes[pos];
+        pos += 1;
+        let (opcode, imm) = (byte & 0xF0, byte & 0x0F);
+        let ok = match opcode {
+            0x00 => true, // DONE (also the zero padding after it)
+            0x10 => {
+                ordinal = imm as i64;
+                true
+            }
+            0x20 => match read_uleb(bytes, &mut pos) {
+                Some(v) => {
+                    ordinal = v as i64;
+                    true
+                }
+                None => false,
+            },
+            // SET_DYLIB_SPECIAL_IMM: the immediate is a sign-extended 4-bit special ordinal
+            0x30 => {
+                ordinal = if imm & 0x8 != 0 {
+                    imm as i64 - 16
+                } else {
+                    imm as i64
+                };
+                true
+            }
+            0x40 => {
+                // SET_SYMBOL_TRAILING_FLAGS_IMM, then the NUL-terminated symbol name
+                if ordinal_is_system(libraries, ordinal) && imm & BIND_SYMBOL_FLAGS_WEAK_IMPORT == 0
+                {
+                    patch_at.push(at);
+                }
+                match bytes[pos..].iter().position(|&b| b == 0) {
+                    Some(end) => {
+                        pos += end + 1;
+                        true
+                    }
+                    None => false,
+                }
+            }
+            0x50 | 0x90 | 0xB0 => true, // SET_TYPE_IMM, DO_BIND, DO_BIND_ADD_ADDR_IMM_SCALED
+            0x60 => skip_sleb(bytes, &mut pos).is_some(),
+            0x70 | 0x80 | 0xA0 => read_uleb(bytes, &mut pos).is_some(),
+            0xC0 => read_uleb(bytes, &mut pos).is_some() && read_uleb(bytes, &mut pos).is_some(),
+            // THREADED: sub-opcode 0 carries a ULEB table size, sub-opcode 1 (apply) carries nothing
+            0xD0 => imm != 0 || read_uleb(bytes, &mut pos).is_some(),
+            _ => false,
+        };
+        if !ok {
+            return false;
+        }
+    }
+    let changed = !patch_at.is_empty();
+    for at in patch_at {
+        bytes[at] |= BIND_SYMBOL_FLAGS_WEAK_IMPORT;
+    }
+    changed
+}
+
 /// Retargets a staged thin 64-bit Mach-O copy to the tvOS platform, in place: the `platform` of its
 /// `LC_BUILD_VERSION` goes from iOS (2) to tvOS (3); a binary that only carries the legacy
 /// `LC_VERSION_MIN_IPHONEOS` gets that command renamed to `LC_VERSION_MIN_TVOS` (same 16 bytes, so the
@@ -108,10 +224,24 @@ fn tvos_absent_framework(install_name: &str) -> bool {
 /// every supported Apple TV runs past). Strong load commands (`LC_LOAD_DYLIB`, and likewise
 /// `LC_REEXPORT_DYLIB` / `LC_LOAD_UPWARD_DYLIB`, whose strong form fails the same way) naming a
 /// framework tvOS does not ship become `LC_LOAD_WEAK_DYLIB`: a re-export of an absent framework cannot
-/// be honoured on the TV either way, and weakening at least lets the image load. Returns whether any
-/// byte changed. Anything that is not a well-formed thin 64-bit Mach-O — or whose load commands do not
-/// parse — is left untouched: the exporter only stages thin arm64 images, and a malformed one fails at
-/// signing, not here.
+/// be honoured on the TV either way, and weakening at least lets the image load.
+///
+/// Weakening the load is not enough on its own: frameworks tvOS does ship still lack individual
+/// iOS-only symbols (Foundation's `URLResourceValues.volumeAvailableCapacityForImportantUsage`,
+/// UIKit's `UIActivityViewController` / `UIDocumentPickerViewController` / `UIPasteboard` /
+/// feedback generators, SwiftUI's `fileImporter` / `photosPicker`, ...), and one strong import of
+/// such a symbol makes dyld refuse the whole image (`Symbol not found: ... Expected in:
+/// .../Foundation`) even though the framework itself is present. Which symbols those are cannot be
+/// enumerated reliably from the iOS side, so the invariant is uniform instead: every import whose
+/// library is a system library becomes a weak import — in the chained-fixups import table, in the
+/// dyld bind/lazy/weak opcode streams, and in the symbol table (`N_WEAK_REF`) — while imports from
+/// bundled libraries (`@rpath/...`) stay strong. A weak import of a symbol tvOS does provide binds
+/// exactly as before; a missing one binds to zero instead of aborting the load, so iOS-only code
+/// paths fail only if actually taken on the TV, not at launch. Returns whether any byte changed.
+/// Anything that is not a well-formed thin 64-bit Mach-O — or whose load commands do not parse — is
+/// left untouched: the exporter only stages thin arm64 images, and a malformed one fails at signing,
+/// not here. A malformed import region (symbol table, opcode stream, chained fixups) is likewise
+/// left alone without failing the rest of the retarget.
 pub fn retarget_tvos(path: &Path) -> io::Result<bool> {
     const LC_BUILD_VERSION: u32 = 0x32;
     const LC_VERSION_MIN_IPHONEOS: u32 = 0x25;
@@ -119,7 +249,12 @@ pub fn retarget_tvos(path: &Path) -> io::Result<bool> {
     const LC_LOAD_DYLIB: u32 = 0xC;
     const LC_LOAD_WEAK_DYLIB: u32 = 0x8000_0018;
     const LC_REEXPORT_DYLIB: u32 = 0x8000_001F;
+    const LC_LAZY_LOAD_DYLIB: u32 = 0x20;
     const LC_LOAD_UPWARD_DYLIB: u32 = 0x8000_0023;
+    const LC_SYMTAB: u32 = 0x2;
+    const LC_DYLD_INFO: u32 = 0x22;
+    const LC_DYLD_INFO_ONLY: u32 = 0x8000_0022;
+    const LC_DYLD_CHAINED_FIXUPS: u32 = 0x8000_0034;
     const PLATFORM_IOS: u32 = 2;
     const PLATFORM_TVOS: u32 = 3;
     let f = fs::OpenOptions::new().read(true).write(true).open(path)?;
@@ -145,6 +280,11 @@ pub fn retarget_tvos(path: &Path) -> io::Result<bool> {
     let mut changed = false;
     let mut has_build_version = false;
     let mut min_iphoneos: Option<usize> = None;
+    // one entry per dylib load command, in ordinal order: whether that library is a system one
+    let mut libraries: Vec<bool> = Vec::new();
+    let mut symtab: Option<(u32, u32)> = None; // (symoff, nsyms)
+    let mut dyld_info: Option<[u32; 10]> = None;
+    let mut chained: Option<(u32, u32)> = None; // (dataoff, datasize)
     let mut off = 0usize;
     for _ in 0..ncmds {
         let (Some(cmd), Some(size)) = (word(&cmds, off), word(&cmds, off + 4)) else {
@@ -165,19 +305,53 @@ pub fn retarget_tvos(path: &Path) -> io::Result<bool> {
             LC_VERSION_MIN_IPHONEOS if size >= 16 && min_iphoneos.is_none() => {
                 min_iphoneos = Some(off);
             }
-            LC_LOAD_DYLIB | LC_REEXPORT_DYLIB | LC_LOAD_UPWARD_DYLIB if size >= 24 => {
+            LC_LOAD_DYLIB | LC_LOAD_WEAK_DYLIB | LC_REEXPORT_DYLIB | LC_LAZY_LOAD_DYLIB
+            | LC_LOAD_UPWARD_DYLIB
+                if size >= 24 =>
+            {
                 // `dylib_command`: the install name sits at `name.offset` from the command's start,
-                // NUL-terminated inside it. A name that does not parse is left strong rather than
-                // failing the whole retarget.
+                // NUL-terminated inside it. Every dylib load takes the next library ordinal,
+                // whatever its flavour; a name that does not parse counts as non-system (its
+                // imports stay strong) rather than failing the whole retarget.
                 let name_at = word(&cmds, off + 8).map(|o| off + o as usize);
                 let install_name = name_at.and_then(|at| {
                     let raw = cmds.get(at..off + size)?;
                     let end = raw.iter().position(|&b| b == 0)?;
                     std::str::from_utf8(&raw[..end]).ok()
                 });
-                if install_name.is_some_and(tvos_absent_framework) {
+                libraries.push(install_name.is_some_and(system_library));
+                if matches!(
+                    cmd,
+                    LC_LOAD_DYLIB | LC_REEXPORT_DYLIB | LC_LOAD_UPWARD_DYLIB
+                ) && install_name.is_some_and(tvos_absent_framework)
+                {
                     cmds[off..off + 4].copy_from_slice(&LC_LOAD_WEAK_DYLIB.to_le_bytes());
                     changed = true;
+                }
+            }
+            LC_SYMTAB if size >= 24 => {
+                if let (Some(symoff), Some(nsyms)) = (word(&cmds, off + 8), word(&cmds, off + 12)) {
+                    symtab = Some((symoff, nsyms));
+                }
+            }
+            LC_DYLD_INFO | LC_DYLD_INFO_ONLY if size >= 48 => {
+                let mut fields = [0u32; 10];
+                let mut parsed = true;
+                for (i, field) in fields.iter_mut().enumerate() {
+                    match word(&cmds, off + 8 + 4 * i) {
+                        Some(v) => *field = v,
+                        None => parsed = false,
+                    }
+                }
+                if parsed {
+                    dyld_info = Some(fields);
+                }
+            }
+            LC_DYLD_CHAINED_FIXUPS if size >= 16 => {
+                if let (Some(dataoff), Some(datasize)) =
+                    (word(&cmds, off + 8), word(&cmds, off + 12))
+                {
+                    chained = Some((dataoff, datasize));
                 }
             }
             _ => {}
@@ -190,6 +364,95 @@ pub fn retarget_tvos(path: &Path) -> io::Result<bool> {
     if !has_build_version && let Some(at) = min_iphoneos {
         cmds[at..at + 4].copy_from_slice(&LC_VERSION_MIN_TVOS.to_le_bytes());
         changed = true;
+    }
+    // Weaken the system-library imports themselves. Each region is patched in a buffer and only
+    // written back when it parsed and actually changed; a region that does not parse is skipped.
+    let read_region = |off: u64, size: u64| -> Option<Vec<u8>> {
+        if size == 0 || size > 64 << 20 || off.checked_add(size)? > len {
+            return None;
+        }
+        let mut buf = vec![0u8; size as usize];
+        f.read_exact_at(&mut buf, off).ok()?;
+        Some(buf)
+    };
+    let mut write_region = |off: u64, buf: &[u8]| -> io::Result<()> {
+        f.write_all_at(buf, off)?;
+        changed = true;
+        Ok(())
+    };
+    // Chained fixups (what the shell and the host carry): the import table's weak-import bit.
+    // `dyld_chained_import` (imports_format 1) is one word: lib ordinal in bits 0..8, the
+    // weak-import flag in bit 8, the symbol-name offset above it. Other formats are left alone.
+    if let Some((dataoff, datasize)) = chained
+        && let Some(header) = read_region(dataoff as u64, 28.min(datasize as u64))
+        && header.len() == 28
+    {
+        let field = |i: usize| word(&header, 4 * i).unwrap_or(0) as u64;
+        let (imports_off, imports_count, imports_format) = (field(2), field(4), field(5));
+        if imports_format == 1
+            && imports_count > 0
+            && imports_off
+                .checked_add(imports_count * 4)
+                .is_some_and(|end| end <= datasize as u64)
+            && let Some(mut imports) = read_region(dataoff as u64 + imports_off, imports_count * 4)
+        {
+            let mut dirty = false;
+            for entry in imports.as_chunks_mut::<4>().0 {
+                let v = u32::from_le_bytes(*entry);
+                if v & 0x100 == 0 && ordinal_is_system(&libraries, (v & 0xFF) as i64) {
+                    *entry = (v | 0x100).to_le_bytes();
+                    dirty = true;
+                }
+            }
+            if dirty {
+                write_region(dataoff as u64 + imports_off, &imports)?;
+            }
+        }
+    }
+    // Dyld bind opcode streams (what the bundled frameworks carry): bind, weak bind, lazy bind.
+    if let Some(fields) = dyld_info {
+        for (off, size) in [
+            (fields[2], fields[3]),
+            (fields[4], fields[5]),
+            (fields[6], fields[7]),
+        ] {
+            if let Some(mut stream) = read_region(off as u64, size as u64)
+                && weaken_bind_stream(&mut stream, &libraries)
+            {
+                write_region(off as u64, &stream)?;
+            }
+        }
+    }
+    // The symbol table: `N_WEAK_REF` on undefined externs from a system library, so lazy/stub
+    // binding through the indirect symbol table agrees with the fixups above. A common symbol
+    // (undefined with a nonzero value) is a tentative definition, not an import: left alone, as
+    // are stab debug entries.
+    if let Some((symoff, nsyms)) = symtab
+        && let Some(mut table) = read_region(symoff as u64, nsyms as u64 * 16)
+    {
+        const N_STAB: u8 = 0xE0;
+        const N_TYPE: u8 = 0x0E;
+        const N_EXT: u8 = 0x01;
+        const N_WEAK_REF: u16 = 0x0040;
+        let mut dirty = false;
+        for entry in table.as_chunks_mut::<16>().0 {
+            let n_type = entry[4];
+            let n_desc = u16::from_le_bytes(entry[6..8].try_into().unwrap());
+            let n_value = u64::from_le_bytes(entry[8..16].try_into().unwrap());
+            if n_type & N_STAB == 0
+                && n_type & N_TYPE == 0
+                && n_type & N_EXT != 0
+                && n_value == 0
+                && n_desc & N_WEAK_REF == 0
+                && ordinal_is_system(&libraries, (n_desc >> 8) as i64)
+            {
+                entry[6..8].copy_from_slice(&(n_desc | N_WEAK_REF).to_le_bytes());
+                dirty = true;
+            }
+        }
+        if dirty {
+            write_region(symoff as u64, &table)?;
+        }
     }
     if changed {
         f.write_all_at(&cmds, 32)?;
