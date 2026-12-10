@@ -84,6 +84,10 @@ enum WebDAV {
 
     /// The most responses one listing walk reads before it gives up (`SFTP.list` fails the same way, with the same words).
     private static let maxEntries = 16384
+    /// The deepest a listing walk reads below the folder chosen: folders within folders are read, to this many levels.
+    private static let maxDepth = 4
+    /// The most folders one listing walk opens: past it the walk stops descending and keeps what it has found.
+    private static let maxFolders = 1000
     /// The largest PROPFIND body read (a folder of games is far below this).
     private static let maxBodyBytes = 64 << 20
 
@@ -135,38 +139,49 @@ enum WebDAV {
 
     // MARK: Listing
 
-    /// Lists the games folder (one level of subfolders, as the NAS listing and the folder scan do).
+    /// Lists the games folder and the folders inside it, recursively: a game nested in folders within folders is
+    /// found, to `maxDepth` levels below the folder chosen.  The walk is level by level, the top level first, and
+    /// a folder is opened once however many paths reach it (a server may alias one folder under several paths);
+    /// past `maxFolders` folders opened or `maxEntries` entries read it stops descending and keeps what it has
+    /// found.  Only the chosen folder refusing fails the listing: a folder deeper down that refuses is skipped,
+    /// as a folder the scan cannot read is.
     static func list(_ cfg: WebDAVConfig, password: String) -> Result<Listing, SourceError> {
         let root = rootPath(cfg)
-        switch propfind(cfg, password: password, path: root) {
-        case .failure(let e): return .failure(e)
-        case .success(let entries):
-            var files: [Entry] = []
+        var files: [Entry] = []
+        var read = 0
+        var visited: Set<String> = [normalizedPath(root)]
+        var queue: [(path: String, rel: String, depth: Int)] = [(root, "", 0)]
+        var head = 0
+        while head < queue.count {
+            let item = queue[head]
+            head += 1
+            let entries: [PropEntry]
+            switch propfind(cfg, password: password, path: item.path) {
+            case .failure(let e):
+                if item.depth == 0 { return .failure(e) }
+                continue
+            case .success(let found): entries = found
+            }
+            read += entries.count
             var dirs: [(name: String, path: String)] = []
             for e in entries {
                 let name = (e.path as NSString).lastPathComponent
                 if e.isDir {
                     if !name.hasPrefix("."), !FolderScan.skipNames.contains(name) { dirs.append((name, e.path)) }
                 } else if GameImport.isGameFile(name) {
-                    files.append(Entry(rel: name, size: e.size, path: e.path))
+                    files.append(Entry(rel: item.rel.isEmpty ? name : item.rel + "/" + name, size: e.size, path: e.path))
                 }
             }
-            var note: String?
-            dirs.sort { $0.name < $1.name }
-            if dirs.count > FolderScan.maxSubfolders {
-                note = String(localized: "Seuls les \(FolderScan.maxSubfolders) premiers sous-dossiers (par nom) ont été lus : choisis un dossier plus étroit.")
-                dirs = Array(dirs.prefix(FolderScan.maxSubfolders))
-            }
-            for d in dirs {
-                // a subfolder that refuses is skipped, as a folder the scan cannot read is
-                guard case .success(let sub) = propfind(cfg, password: password, path: d.path) else { continue }
-                for e in sub where !e.isDir {
-                    let name = (e.path as NSString).lastPathComponent
-                    if GameImport.isGameFile(name) { files.append(Entry(rel: d.name + "/" + name, size: e.size, path: e.path)) }
+            if item.depth < maxDepth {
+                dirs.sort { $0.name < $1.name }
+                for d in dirs {
+                    guard visited.count < maxFolders, visited.insert(normalizedPath(d.path)).inserted else { continue }
+                    queue.append((d.path, item.rel.isEmpty ? d.name : item.rel + "/" + d.name, item.depth + 1))
                 }
             }
-            return .success(Listing(root: root, note: note, files: files))
+            if read > maxEntries { break }
         }
+        return .success(Listing(root: root, note: nil, files: files))
     }
 
     /// Lists the subfolders of `folder` (used by the visual WebDAV folder picker); `folder` nil: the config's root.
