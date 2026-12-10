@@ -15,6 +15,13 @@ struct ExportSheet: View {
     @State private var withoutShaders = false
     /// « Sans RomFS.img »: leaves RomFS.img out of the IPA to dramatically reduce IPA size.
     @State private var withoutRomfs = false
+    /// The value « Sans RomFS.img » holds for iOS, kept aside while the platform choice is tvOS: a tvOS export
+    /// defaults to leaving RomFS.img out (its player imports the image over the network), and coming back to iOS
+    /// restores this value untouched, so the iOS sheet keeps its own defaults and behaviour.
+    @State private var iosWithoutRomfs = false
+    /// The tvOS RomFS default was applied for the current tvOS selection (once per selection: turning the
+    /// toggle off for a full tvOS package stays off until the platform is chosen again).
+    @State private var tvRomfsDefaultApplied = false
     @State private var entitlements = ExportEntitlements()
     @State private var identity = ExportSettings.identityPresent
     @State private var confirmBig = false
@@ -90,6 +97,15 @@ struct ExportSheet: View {
         .onChange(of: signing) { _, _ in
             guard !export.running else { return }
             Task { await reload() }
+        }
+        .onChange(of: platform) { _, newPlatform in
+            if newPlatform == .tvos {
+                iosWithoutRomfs = withoutRomfs
+                tvRomfsDefaultApplied = false
+                applyTVRomfsDefault()
+            } else {
+                withoutRomfs = iosWithoutRomfs
+            }
         }
         .confirmationDialog("Cet export est volumineux", isPresented: $confirmBig, titleVisibility: .visible) {
             Button("Exporter (\(byteText(totals.total)))", role: .destructive) { go() }
@@ -863,10 +879,21 @@ struct ExportSheet: View {
                 withoutRomfs = true
             }
         }
+        applyTVRomfsDefault()
         if let p = export.plan, !didDefaultShaders {
             didDefaultShaders = true
             withoutShaders = p.totals(embedding: embed, withoutShaders: false, withoutRomfs: withoutRomfs).total > sideloadLimit
         }
+    }
+
+    /// A tvOS export leaves RomFS.img out by default: the package stays small enough to sign and install on the
+    /// TV, and its player imports the image afterwards (over the local network or WebDAV, `TVRomfsImport`).
+    /// Applied once per tvOS selection and only when the plan can omit the image; iOS never passes here (its
+    /// platform is not tvOS), and a manual turn-off for a full tvOS package is left alone.
+    private func applyTVRomfsDefault() {
+        guard platform == .tvos, !tvRomfsDefaultApplied, export.plan?.canOmitRomfs ?? false else { return }
+        withoutRomfs = true
+        tvRomfsDefaultApplied = true
     }
 
     private func note(_ text: Text, _ tint: Color) -> some View {

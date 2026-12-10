@@ -33,6 +33,11 @@ enum ExportedGame {
     static var isPlayer: Bool { manifest != nil }
     static var titleId: String? { manifest?["title_id"] }
 
+    /// The export was made for Apple TV (manifest `platform tvos`, written by `ibuilder-export`): this player
+    /// runs on the TV, where there is no Files picker, so a missing RomFS.img is imported over the network
+    /// instead (`TVRomfsImport`). iOS exports say `platform ios` and never take that path.
+    static var isTVPlayer: Bool { manifest?["platform"] == "tvos" }
+
     // MARK: « Sans les shaders »
 
     /// An export « sans RomFS.img » (`IBUILDER_EXPORT_NO_ROMFS`): no RomFS image or descriptor is shipped in the IPA.

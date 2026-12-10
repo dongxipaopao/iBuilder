@@ -2264,3 +2264,17 @@
 "lecture impossible: %@" = "无法读取：%@";
 "plus de place sur le serveur WebDAV" = "WebDAV 服务器空间不足";
 "Aucune source ne peut recevoir : ajoute une NAS (SFTP), un serveur WebDAV ou un dossier dans Réglages › Sources." = "没有来源可以接收：在设置 › 来源中添加 NAS（SFTP）、WebDAV 服务器或文件夹。";
+"En attente de l'envoi de RomFS.img…" = "等待发送 RomFS.img…";
+"Réception de RomFS.img…" = "正在接收 RomFS.img…";
+"Téléchargement de RomFS.img…" = "正在下载 RomFS.img…";
+"Vérification de RomFS.img…" = "正在校验 RomFS.img…";
+"RomFS.img est en place." = "RomFS.img 已就位。";
+"Un autre import est déjà en cours." = "另一个导入正在进行中。";
+"Le serveur d'envoi n'a pas pu démarrer : %@" = "发送服务器无法启动：%@";
+"Aucune adresse réseau : vérifie que la TV est connectée au Wi-Fi ou en Ethernet." = "没有网络地址：请检查电视是否已连接 Wi-Fi 或以太网。";
+"Vérifie l'adresse du serveur, l'utilisateur et le chemin du fichier." = "请检查服务器地址、用户名和文件路径。";
+"Envoi depuis le téléphone" = "从手机发送";
+"Scanne ce code avec ton téléphone, puis envoie le fichier depuis la page qui s'ouvre." = "用手机扫描此二维码，然后在打开的页面中发送文件。";
+"Depuis un serveur WebDAV" = "从 WebDAV 服务器";
+"Chemin du fichier (ex. /dav/Jeux/RomFS.img)" = "文件路径（例如 /dav/Jeux/RomFS.img）";
+"Cet export allégé n'inclut pas RomFS.img. Envoie-le depuis ton téléphone (code QR) ou télécharge-le depuis ton serveur WebDAV." = "此精简导出包不包含 RomFS.img。请用手机扫码发送，或从你的 WebDAV 服务器下载。";

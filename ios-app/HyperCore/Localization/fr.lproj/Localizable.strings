@@ -6717,3 +6717,17 @@
 "lecture impossible: %@" = "lecture impossible: %@";
 "plus de place sur le serveur WebDAV" = "plus de place sur le serveur WebDAV";
 "Aucune source ne peut recevoir : ajoute une NAS (SFTP), un serveur WebDAV ou un dossier dans Réglages › Sources." = "Aucune source ne peut recevoir : ajoute une NAS (SFTP), un serveur WebDAV ou un dossier dans Réglages › Sources.";
+"En attente de l'envoi de RomFS.img…" = "En attente de l'envoi de RomFS.img…";
+"Réception de RomFS.img…" = "Réception de RomFS.img…";
+"Téléchargement de RomFS.img…" = "Téléchargement de RomFS.img…";
+"Vérification de RomFS.img…" = "Vérification de RomFS.img…";
+"RomFS.img est en place." = "RomFS.img est en place.";
+"Un autre import est déjà en cours." = "Un autre import est déjà en cours.";
+"Le serveur d'envoi n'a pas pu démarrer : %@" = "Le serveur d'envoi n'a pas pu démarrer : %@";
+"Aucune adresse réseau : vérifie que la TV est connectée au Wi-Fi ou en Ethernet." = "Aucune adresse réseau : vérifie que la TV est connectée au Wi-Fi ou en Ethernet.";
+"Vérifie l'adresse du serveur, l'utilisateur et le chemin du fichier." = "Vérifie l'adresse du serveur, l'utilisateur et le chemin du fichier.";
+"Envoi depuis le téléphone" = "Envoi depuis le téléphone";
+"Scanne ce code avec ton téléphone, puis envoie le fichier depuis la page qui s'ouvre." = "Scanne ce code avec ton téléphone, puis envoie le fichier depuis la page qui s'ouvre.";
+"Depuis un serveur WebDAV" = "Depuis un serveur WebDAV";
+"Chemin du fichier (ex. /dav/Jeux/RomFS.img)" = "Chemin du fichier (ex. /dav/Jeux/RomFS.img)";
+"Cet export allégé n'inclut pas RomFS.img. Envoie-le depuis ton téléphone (code QR) ou télécharge-le depuis ton serveur WebDAV." = "Cet export allégé n'inclut pas RomFS.img. Envoie-le depuis ton téléphone (code QR) ou télécharge-le depuis ton serveur WebDAV.";

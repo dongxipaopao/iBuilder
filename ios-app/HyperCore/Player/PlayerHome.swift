@@ -87,6 +87,11 @@ struct PlayerHome: View {
     @State private var logsMessage: String?
     @State private var showGuide = false
     @State private var hasGuide = false
+    /// The tvOS player's RomFS.img network import page (`TVRomfsImport`); only ever presented when
+    /// `ExportedGame.isTVPlayer`, so an iOS player never sees it.
+    @State private var showTVImport = false
+    @State private var didAutoPresentTVImport = false
+    @State private var playAfterTVImport = false
     @Environment(\.scenePhase) private var scenePhase
 
     enum Panel: String, Identifiable { case saves, settings, diagnostics; var id: String { rawValue } }
@@ -229,6 +234,12 @@ struct PlayerHome: View {
         .preferredColorScheme(.dark)
         .onAppear {
             refresh()
+            // A tvOS player without its RomFS.img opens its network import page at once: there is no Files
+            // picker on a TV. Once per appearance of the home; « Plus tard » leaves it alone afterwards.
+            if ExportedGame.isTVPlayer, ExportedGame.romfsAbsent, !romfsReady, !didAutoPresentTVImport {
+                didAutoPresentTVImport = true
+                showTVImport = true
+            }
             syncGamepad()
         }
         .onDisappear { PlayerGamepadHelper.shared.detach() }
@@ -249,6 +260,21 @@ struct PlayerHome: View {
         .sheet(item: $shareURL) { url in ShareSheet(url: url) }
         .fullScreenCover(isPresented: $showGuide) {
             if let game { GameGuideViewer(titleId: game.id, name: game.name) { showGuide = false } }
+        }
+        .fullScreenCover(isPresented: $showTVImport, onDismiss: {
+            refresh()
+            // « Jouer » on the import page: start only once the cover is fully gone (two covers never stack).
+            if playAfterTVImport {
+                playAfterTVImport = false
+                if let g = game { play(g) }
+            }
+        }) {
+            if let game {
+                TVRomfsImportView(game: game, onPlay: {
+                    playAfterTVImport = true
+                    showTVImport = false
+                }, onClose: { showTVImport = false })
+            }
         }
         .safeFileImporter(
             isPresented: $pickingImport,
@@ -432,7 +458,7 @@ struct PlayerHome: View {
     /// Something other than a panel covers the screen (share sheet, file picker, a copy in progress, the heat question): the controller buttons
     /// must not start a game or open a panel behind it.
     private var otherModalOpen: Bool {
-        shareURL != nil || pickingImport || copyingFile || HeatGate.shared.ask != nil
+        shareURL != nil || pickingImport || copyingFile || showTVImport || HeatGate.shared.ask != nil
     }
 
     private func syncGamepad() {
@@ -440,7 +466,13 @@ struct PlayerHome: View {
             PlayerGamepadHelper.shared.detach()
         } else {
             PlayerGamepadHelper.shared.attach(
-                onA: { if !isPlaying, panel == nil, !otherModalOpen, canPlay, let g = game { play(g) } },
+                onA: {
+                    guard !isPlaying, panel == nil, !otherModalOpen else { return }
+                    // A tvOS player without its RomFS.img: A opens the network import page instead of a
+                    // « Jouer » that cannot start. iOS players never take this branch.
+                    if ExportedGame.isTVPlayer, ExportedGame.romfsAbsent, !romfsReady { showTVImport = true }
+                    else if canPlay, let g = game { play(g) }
+                },
                 onX: { if !isPlaying, !chain.running, panel == nil, !otherModalOpen { panel = .settings } },
                 onY: { if !isPlaying, !chain.running, panel == nil, !otherModalOpen { panel = .saves } },
                 onB: {
@@ -678,10 +710,17 @@ struct PlayerHome: View {
                         .foregroundStyle(Theme.muted)
                 }
             }
-            Text("Cet export allégé n'inclut pas RomFS.img. iBuilderNX l'a placé dans Fichiers › Sur mon \(DeviceCompat.deviceWord) › iBuilderNX › Exports › \(ExportedGame.companionFolder ?? ""). Importe-le ici, ou dépose-le dans Fichiers › Sur mon \(DeviceCompat.deviceWord) › cette app.")
-                .font(Theme.body(12))
-                .foregroundStyle(Theme.muted)
-                .fixedSize(horizontal: false, vertical: true)
+            if ExportedGame.isTVPlayer {
+                Text("Cet export allégé n'inclut pas RomFS.img. Envoie-le depuis ton téléphone (code QR) ou télécharge-le depuis ton serveur WebDAV.")
+                    .font(Theme.body(12))
+                    .foregroundStyle(Theme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                Text("Cet export allégé n'inclut pas RomFS.img. iBuilderNX l'a placé dans Fichiers › Sur mon \(DeviceCompat.deviceWord) › iBuilderNX › Exports › \(ExportedGame.companionFolder ?? ""). Importe-le ici, ou dépose-le dans Fichiers › Sur mon \(DeviceCompat.deviceWord) › cette app.")
+                    .font(Theme.body(12))
+                    .foregroundStyle(Theme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             if copyingFile {
                 ProgressBar(value: max(0.03, copyProgress), height: 7, tint: palette.bright)
             }
@@ -692,8 +731,12 @@ struct PlayerHome: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             Button {
-                importTarget = .romfs
-                pickingImport = true
+                // On a TV there is no file picker: the button opens the network import page instead.
+                if ExportedGame.isTVPlayer { showTVImport = true }
+                else {
+                    importTarget = .romfs
+                    pickingImport = true
+                }
             } label: {
                 HStack(spacing: 6) {
                     Image(systemName: "doc.badge.plus").font(.system(size: 13, weight: .semibold))

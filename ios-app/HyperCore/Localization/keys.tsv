@@ -2297,3 +2297,17 @@ Localizable	Envoyer dans %@	Envoyer dans %@	%@	translate	Settings/WebDAVFolderPi
 Localizable	lecture impossible: %@	lecture impossible: %@	%@	translate	Engine/WebDAV.swift:326
 Localizable	plus de place sur le serveur WebDAV	plus de place sur le serveur WebDAV	-	translate	Engine/WebDAV.swift:362, Engine/WebDAV.swift:404
 Localizable	Aucune source ne peut recevoir : ajoute une NAS (SFTP), un serveur WebDAV ou un dossier dans Réglages › Sources.	Aucune source ne peut recevoir : ajoute une NAS (SFTP), un serveur WebDAV ou un dossier dans Réglages › Sources.	-	translate	Engine/SourceTransfers.swift:490
+Localizable	En attente de l'envoi de RomFS.img…	En attente de l'envoi de RomFS.img…	-	translate	Player/TVRomfsImport.swift:63
+Localizable	Réception de RomFS.img…	Réception de RomFS.img…	-	translate	Player/TVRomfsImport.swift:64
+Localizable	Téléchargement de RomFS.img…	Téléchargement de RomFS.img…	-	translate	Player/TVRomfsImport.swift:65
+Localizable	Vérification de RomFS.img…	Vérification de RomFS.img…	-	translate	Player/TVRomfsImport.swift:66
+Localizable	RomFS.img est en place.	RomFS.img est en place.	-	translate	Player/TVRomfsImport.swift:67
+Localizable	Un autre import est déjà en cours.	Un autre import est déjà en cours.	-	translate	Player/TVRomfsImport.swift:88
+Localizable	Le serveur d'envoi n'a pas pu démarrer : %@	Le serveur d'envoi n'a pas pu démarrer : %@	%@	translate	Player/TVRomfsImport.swift:102
+Localizable	Aucune adresse réseau : vérifie que la TV est connectée au Wi-Fi ou en Ethernet.	Aucune adresse réseau : vérifie que la TV est connectée au Wi-Fi ou en Ethernet.	-	translate	Player/TVRomfsImport.swift:144
+Localizable	Vérifie l'adresse du serveur, l'utilisateur et le chemin du fichier.	Vérifie l'adresse du serveur, l'utilisateur et le chemin du fichier.	-	translate	Player/TVRomfsImport.swift:229, Player/TVRomfsImport.swift:234
+Localizable	Envoi depuis le téléphone	Envoi depuis le téléphone	-	translate	Player/TVRomfsImport.swift:395
+Localizable	Scanne ce code avec ton téléphone, puis envoie le fichier depuis la page qui s'ouvre.	Scanne ce code avec ton téléphone, puis envoie le fichier depuis la page qui s'ouvre.	-	translate	Player/TVRomfsImport.swift:411
+Localizable	Depuis un serveur WebDAV	Depuis un serveur WebDAV	-	translate	Player/TVRomfsImport.swift:423
+Localizable	Chemin du fichier (ex. /dav/Jeux/RomFS.img)	Chemin du fichier (ex. /dav/Jeux/RomFS.img)	-	translate	Player/TVRomfsImport.swift:441
+Localizable	Cet export allégé n'inclut pas RomFS.img. Envoie-le depuis ton téléphone (code QR) ou télécharge-le depuis ton serveur WebDAV.	Cet export allégé n'inclut pas RomFS.img. Envoie-le depuis ton téléphone (code QR) ou télécharge-le depuis ton serveur WebDAV.	-	translate	Player/PlayerHome.swift:714
