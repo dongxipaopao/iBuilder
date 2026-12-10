@@ -231,6 +231,129 @@ fn retarget_leaves_everything_else_alone() {
     assert_eq!(retarget("retarget-short", &orig), (false, orig.clone()));
 }
 
+/// A `dylib_command` (`LC_LOAD_DYLIB` and kin) naming `install_name`, padded the way Xcode pads it.
+fn load_dylib(cmd: u32, install_name: &str) -> Vec<u8> {
+    let mut n = install_name.as_bytes().to_vec();
+    n.push(0);
+    while !n.len().is_multiple_of(8) {
+        n.push(0);
+    }
+    let mut c = Vec::new();
+    for x in [cmd, 24 + n.len() as u32, 24, 2, 0x10000, 0x10000] {
+        p32(&mut c, x);
+    }
+    c.extend_from_slice(&n);
+    c
+}
+
+/// The command words of a thin Mach-O, in order.
+fn commands_of(bytes: &[u8]) -> Vec<u32> {
+    let ncmds = u32::from_le_bytes(bytes[16..20].try_into().unwrap()) as usize;
+    let mut off = 32usize;
+    let mut out = Vec::new();
+    for _ in 0..ncmds {
+        out.push(u32::from_le_bytes(bytes[off..off + 4].try_into().unwrap()));
+        off += u32::from_le_bytes(bytes[off + 4..off + 8].try_into().unwrap()) as usize;
+    }
+    out
+}
+
+const LC_LOAD_DYLIB: u32 = 0xC;
+const LC_LOAD_WEAK_DYLIB: u32 = 0x8000_0018;
+
+#[test]
+fn retarget_weakens_frameworks_tvos_lacks() {
+    // the shell's and the host's real offenders, plus the core frameworks that must stay strong
+    let mut cmds = build_version(2);
+    let mut ncmds = 1;
+    for name in [
+        "/System/Library/Frameworks/MessageUI.framework/MessageUI",
+        "/System/Library/Frameworks/PhotosUI.framework/PhotosUI",
+        "/System/Library/Frameworks/_PhotosUI_SwiftUI.framework/_PhotosUI_SwiftUI",
+        "/System/Library/Frameworks/AppIntents.framework/AppIntents",
+        "/System/Library/Frameworks/WebKit.framework/WebKit",
+        "/System/Library/Frameworks/CoreHaptics.framework/CoreHaptics",
+        "/System/Library/Frameworks/Photos.framework/Photos",
+        "/System/Library/Frameworks/MetalFX.framework/MetalFX",
+        "/System/Library/Frameworks/Foundation.framework/Foundation",
+        "/System/Library/Frameworks/UIKit.framework/UIKit",
+        "/System/Library/Frameworks/SwiftUI.framework/SwiftUI",
+        "/System/Library/Frameworks/Metal.framework/Metal",
+        // same-prefix neighbours of listed names are not the listed frameworks
+        "/System/Library/Frameworks/MessageUIHelper.framework/MessageUIHelper",
+        "@rpath/OpenSSL.framework/OpenSSL",
+    ] {
+        cmds.extend_from_slice(&load_dylib(LC_LOAD_DYLIB, name));
+        ncmds += 1;
+    }
+    let orig = thin_macho(&cmds, ncmds);
+    let (changed, after) = retarget("retarget-weak", &orig);
+    assert!(changed);
+    assert_eq!(platform_of(&after), Some(3));
+    let want: Vec<u32> = std::iter::once(0x32)
+        .chain(std::iter::repeat_n(LC_LOAD_WEAK_DYLIB, 8))
+        .chain(std::iter::repeat_n(LC_LOAD_DYLIB, 6))
+        .collect();
+    assert_eq!(commands_of(&after), want);
+}
+
+#[test]
+fn retarget_weakens_reexport_and_upward_loads_too() {
+    let mut cmds = build_version(2);
+    cmds.extend_from_slice(&load_dylib(
+        0x8000_001F, // LC_REEXPORT_DYLIB
+        "/System/Library/Frameworks/WebKit.framework/WebKit",
+    ));
+    cmds.extend_from_slice(&load_dylib(
+        0x8000_0023, // LC_LOAD_UPWARD_DYLIB
+        "/System/Library/Frameworks/MessageUI.framework/MessageUI",
+    ));
+    // an already-weak load and a lazy load are already safe on the TV: untouched
+    cmds.extend_from_slice(&load_dylib(
+        LC_LOAD_WEAK_DYLIB,
+        "/System/Library/Frameworks/Photos.framework/Photos",
+    ));
+    cmds.extend_from_slice(&load_dylib(
+        0x20, // LC_LAZY_LOAD_DYLIB
+        "/System/Library/Frameworks/WebKit.framework/WebKit",
+    ));
+    let orig = thin_macho(&cmds, 5);
+    let (changed, after) = retarget("retarget-weak-kin", &orig);
+    assert!(changed);
+    assert_eq!(
+        commands_of(&after),
+        vec![
+            0x32,
+            LC_LOAD_WEAK_DYLIB,
+            LC_LOAD_WEAK_DYLIB,
+            LC_LOAD_WEAK_DYLIB,
+            0x20
+        ]
+    );
+}
+
+#[test]
+fn retarget_weakening_alone_counts_as_a_change() {
+    // already tvOS platform, but a strong MessageUI load still has to go weak (and be written back)
+    let mut cmds = build_version(3);
+    cmds.extend_from_slice(&load_dylib(
+        LC_LOAD_DYLIB,
+        "/System/Library/Frameworks/MessageUI.framework/MessageUI",
+    ));
+    let orig = thin_macho(&cmds, 2);
+    let (changed, after) = retarget("retarget-weak-only", &orig);
+    assert!(changed);
+    assert_eq!(commands_of(&after), vec![0x32, LC_LOAD_WEAK_DYLIB]);
+    // nothing to weaken and nothing to retarget: byte-identical, no write
+    let mut cmds = build_version(3);
+    cmds.extend_from_slice(&load_dylib(
+        LC_LOAD_DYLIB,
+        "/System/Library/Frameworks/Foundation.framework/Foundation",
+    ));
+    let orig = thin_macho(&cmds, 2);
+    assert_eq!(retarget("retarget-weak-none", &orig), (false, orig.clone()));
+}
+
 /// The platform a thin Mach-O's `LC_BUILD_VERSION` declares, if it carries one.
 fn platform_of(bytes: &[u8]) -> Option<u32> {
     if bytes.len() < 32 || u32::from_le_bytes(bytes[0..4].try_into().unwrap()) != 0xFEED_FACF {

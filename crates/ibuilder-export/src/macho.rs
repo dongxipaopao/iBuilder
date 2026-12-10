@@ -71,17 +71,55 @@ pub fn arm64_slice(path: &Path) -> Option<(u64, u64)> {
     None
 }
 
+/// Frameworks the iOS-built shell, host and game framework link that tvOS does not ship (MessageUI and
+/// WebKit for certain; the rest absent or partial there). A strong load command naming one of them makes
+/// dyld refuse the whole image on the TV (`Library not loaded: .../MessageUI`), so the tvOS retarget
+/// weakens those loads: dyld then skips a missing one and loads a present one exactly as before, which is
+/// why the list may err on the wide side. Core frameworks tvOS does ship (Foundation, UIKit, SwiftUI,
+/// Metal, GameController, ...) are never listed.
+const TVOS_ABSENT_FRAMEWORKS: [&str; 8] = [
+    "MessageUI",
+    "PhotosUI",
+    "_PhotosUI_SwiftUI",
+    "AppIntents",
+    "WebKit",
+    "CoreHaptics",
+    "Photos",
+    "MetalFX",
+];
+
+/// Whether a dylib install name names one of `TVOS_ABSENT_FRAMEWORKS`, matched on the whole framework
+/// name (`/<Name>.framework/` inside the path, or `/<Name>` at its end) so a same-prefix neighbour
+/// (`Photos` vs `PhotosUI`, a hypothetical `MessageUIHelper`) is never caught by accident.
+fn tvos_absent_framework(install_name: &str) -> bool {
+    TVOS_ABSENT_FRAMEWORKS.iter().any(|name| {
+        install_name == *name
+            || install_name
+                .strip_suffix(name)
+                .is_some_and(|head| head.ends_with('/'))
+            || install_name.contains(&format!("/{name}.framework/"))
+    })
+}
+
 /// Retargets a staged thin 64-bit Mach-O copy to the tvOS platform, in place: the `platform` of its
 /// `LC_BUILD_VERSION` goes from iOS (2) to tvOS (3); a binary that only carries the legacy
 /// `LC_VERSION_MIN_IPHONEOS` gets that command renamed to `LC_VERSION_MIN_TVOS` (same 16 bytes, so the
 /// rewrite is in place too). The minimum-OS value is left alone (an iOS 17.0 reads as tvOS 17.0, which
-/// every supported Apple TV runs past). Returns whether any byte changed. Anything that is not a
-/// well-formed thin 64-bit Mach-O — or whose load commands do not parse — is left untouched: the
-/// exporter only stages thin arm64 images, and a malformed one fails at signing, not here.
+/// every supported Apple TV runs past). Strong load commands (`LC_LOAD_DYLIB`, and likewise
+/// `LC_REEXPORT_DYLIB` / `LC_LOAD_UPWARD_DYLIB`, whose strong form fails the same way) naming a
+/// framework tvOS does not ship become `LC_LOAD_WEAK_DYLIB`: a re-export of an absent framework cannot
+/// be honoured on the TV either way, and weakening at least lets the image load. Returns whether any
+/// byte changed. Anything that is not a well-formed thin 64-bit Mach-O — or whose load commands do not
+/// parse — is left untouched: the exporter only stages thin arm64 images, and a malformed one fails at
+/// signing, not here.
 pub fn retarget_tvos(path: &Path) -> io::Result<bool> {
     const LC_BUILD_VERSION: u32 = 0x32;
     const LC_VERSION_MIN_IPHONEOS: u32 = 0x25;
     const LC_VERSION_MIN_TVOS: u32 = 0x2F;
+    const LC_LOAD_DYLIB: u32 = 0xC;
+    const LC_LOAD_WEAK_DYLIB: u32 = 0x8000_0018;
+    const LC_REEXPORT_DYLIB: u32 = 0x8000_001F;
+    const LC_LOAD_UPWARD_DYLIB: u32 = 0x8000_0023;
     const PLATFORM_IOS: u32 = 2;
     const PLATFORM_TVOS: u32 = 3;
     let f = fs::OpenOptions::new().read(true).write(true).open(path)?;
@@ -126,6 +164,21 @@ pub fn retarget_tvos(path: &Path) -> io::Result<bool> {
             }
             LC_VERSION_MIN_IPHONEOS if size >= 16 && min_iphoneos.is_none() => {
                 min_iphoneos = Some(off);
+            }
+            LC_LOAD_DYLIB | LC_REEXPORT_DYLIB | LC_LOAD_UPWARD_DYLIB if size >= 24 => {
+                // `dylib_command`: the install name sits at `name.offset` from the command's start,
+                // NUL-terminated inside it. A name that does not parse is left strong rather than
+                // failing the whole retarget.
+                let name_at = word(&cmds, off + 8).map(|o| off + o as usize);
+                let install_name = name_at.and_then(|at| {
+                    let raw = cmds.get(at..off + size)?;
+                    let end = raw.iter().position(|&b| b == 0)?;
+                    std::str::from_utf8(&raw[..end]).ok()
+                });
+                if install_name.is_some_and(tvos_absent_framework) {
+                    cmds[off..off + 4].copy_from_slice(&LC_LOAD_WEAK_DYLIB.to_le_bytes());
+                    changed = true;
+                }
             }
             _ => {}
         }
