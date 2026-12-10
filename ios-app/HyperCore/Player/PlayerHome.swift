@@ -133,6 +133,12 @@ struct PlayerHome: View {
                                 .lineLimit(3)
 
                             statusPill(game: game, palette: palette)
+                            if let dead = LaunchBreadcrumb.previousDeadStage {
+                                Text(verbatim: "⚠️ previous launch stopped at: \(dead)")
+                                    .font(Theme.body(12, .semibold))
+                                    .foregroundStyle(Theme.warn)
+                                    .multilineTextAlignment(.center)
+                            }
                         }
 
                         if (ExportedGame.romfsAbsent && !romfsReady) || !shaderPack.ready {
@@ -233,6 +239,7 @@ struct PlayerHome: View {
         }
         .preferredColorScheme(.dark)
         .onAppear {
+            LaunchBreadcrumb.mark("home")
             refresh()
             // A tvOS player without its RomFS.img opens its network import page at once: there is no Files
             // picker on a TV. Once per appearance of the home; « Plus tard » leaves it alone afterwards.
@@ -257,7 +264,14 @@ struct PlayerHome: View {
             case .diagnostics: PlayerDiagnosticsSheet(game: game).environmentObject(chain)
             }
         }
-        .sheet(item: $shareURL) { url in ShareSheet(url: url) }
+        .sheet(item: $shareURL) { url in
+            if ExportedGame.isTVPlayer {
+                // No share sheet on tvOS (`UIActivityViewController` weak-imports to zero).
+                Text(verbatim: url.path).font(Theme.body(13)).padding(24)
+            } else {
+                ShareSheet(url: url)
+            }
+        }
         .fullScreenCover(isPresented: $showGuide) {
             if let game { GameGuideViewer(titleId: game.id, name: game.name) { showGuide = false } }
         }

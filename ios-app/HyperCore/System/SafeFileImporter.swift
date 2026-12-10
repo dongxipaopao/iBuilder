@@ -47,7 +47,13 @@ private struct SafeFileImporter: ViewModifier {
     let onCompletion: (Result<[URL], Error>) -> Void
 
     func body(content: Content) -> some View {
-        if ImportMode.copyOnly {
+        if DeviceCompat.isTV {
+            // No Files picker on tvOS, and `.fileImporter` itself does not exist there: the
+            // tvOS export weak-imports it (binds to zero), so merely evaluating this modifier
+            // in a player home screen crashed the app to the home screen at first frame.
+            // A tvOS player imports over the network instead (`TVRomfsImport`).
+            content
+        } else if ImportMode.copyOnly {
             content.onChange(of: isPresented) { _, on in
                 guard on else { return }
                 CopyPicker.shared.present(types: types, multiple: multiple) { urls in

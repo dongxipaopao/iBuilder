@@ -355,7 +355,7 @@ final class UploadStore: ObservableObject {
         for p in parts { dest.appendPathComponent(p) }
         let size = (try? local.resourceValues(forKeys: [.fileSizeKey]).fileSize).map(Int64.init) ?? 0
         // room, when the volume says: an unknown answer is not a refusal
-        if let free = (try? root.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]))?.volumeAvailableCapacityForImportantUsage, free > 0, size > free {
+        if !DeviceCompat.isTV, let free = (try? root.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]))?.volumeAvailableCapacityForImportantUsage, free > 0, size > free {
             throw SourceError(text: String(localized: "pas assez de place dans ce dossier : il faut \(byteText(size)), \(byteText(free)) libres"))
         }
         try copyOut(local, to: dest, size: size, cancel: cancel, progress: progress)

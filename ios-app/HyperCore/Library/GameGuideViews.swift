@@ -58,7 +58,7 @@ struct GameGuideEditorSheet: View {
         }
         .onDisappear { save() }
         .onChange(of: scenePhase) { _, p in if p != .active { save() } }
-        .photosPicker(isPresented: $photos, selection: $picked, maxSelectionCount: max(1, GameGuideLogic.room(count: images.count)), matching: .images)
+        .modifier(GuidePhotosPicker(isPresented: $photos, selection: $picked, maxCount: max(1, GameGuideLogic.room(count: images.count))))
         .onChange(of: picked) { _, items in
             guard !items.isEmpty else { return }
             busy = true
@@ -342,6 +342,21 @@ private struct ZoomableGuideImage: UIViewRepresentable {
                 let w = bounds.width / s, h = bounds.height / s
                 zoom(to: CGRect(x: p.x - w / 2, y: p.y - h / 2, width: w, height: h), animated: true)
             }
+        }
+    }
+}
+
+/// `.photosPicker` does not exist on tvOS (weak-imported to zero by the tvOS export, so
+/// evaluating it crashes): on a TV the guide editor simply has no Photos picker.
+private struct GuidePhotosPicker: ViewModifier {
+    @Binding var isPresented: Bool
+    @Binding var selection: [PhotosPickerItem]
+    let maxCount: Int
+    func body(content: Content) -> some View {
+        if DeviceCompat.isTV {
+            content
+        } else {
+            content.photosPicker(isPresented: $isPresented, selection: $selection, maxSelectionCount: maxCount, matching: .images)
         }
     }
 }

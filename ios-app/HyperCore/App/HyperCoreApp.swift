@@ -7,6 +7,7 @@ struct HyperCoreApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
 
     init() {
+        LaunchBreadcrumb.mark("init")
         Engine.prepareDocuments()
         // cwd is `/` (read-only) on a non-jailbroken iOS: Documents must be the working directory
         // before any call into the engine, `EnvFile.apply` included.
@@ -22,17 +23,21 @@ struct HyperCoreApp: App {
         Engine.loadDirectKeys(reason: "lancement")
         // The game the IPA carries (SlotGames/): copied into Documents/games/ once, never over a
         // title id that is already there.  Before the library scans, so it appears on first paint.
+        LaunchBreadcrumb.mark("engine")
         SlotGames.install()
         // An exported IPA (docs/EXPORT-LIVECONTAINER.md): this bundle carries one game; its files go into Documents once.
+        LaunchBreadcrumb.mark("slotgames")
         ExportedGame.installIfNeeded()
         // « Médecin automatique »: a search the app was killed in the middle of gets the player's settings back before anything reads them.
         FlagDoctor.shared.restoreAtLaunch()
         // « Préparer les shaders »: the compile function for the Rust core, and the queue the last session left.
+        LaunchBreadcrumb.mark("exported-game")
         ShaderPrep.shared.launch()
         // Before anything else: a crash or a Jetsam kill can leave tens of gigabytes in tmp/import
         // or Inbox, and the first thing the user needs after that is the space back.
         _ = TemporaryImportCleanup.purgeStaleImports()
         // Can this device run the games (iOS 26, Metal 4), and what to say about it: the log, Documents/.diag/device.txt, the Library's banner.
+        LaunchBreadcrumb.mark("shader-prep")
         DeviceCompat.logOnce()
         // The decisions journal (« Pourquoi ? »): one line naming this app's version and this device, so a shared journal says where it comes from.
         _ = Engine.documents.path.withCString { d in
