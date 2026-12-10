@@ -535,3 +535,69 @@ fn default_export_stays_ios() {
         "manifest lacks platform\\tios:\n{man}"
     );
 }
+
+fn filetype_of(bytes: &[u8]) -> u32 {
+    u32::from_le_bytes(bytes[12..16].try_into().unwrap())
+}
+
+fn flags_of(bytes: &[u8]) -> u32 {
+    u32::from_le_bytes(bytes[24..28].try_into().unwrap())
+}
+
+/// The shell fixture as LiveContainer leaves it: the host converted the app's main executable to
+/// `MH_DYLIB` (with an `LC_ID_DYLIB`) so it could `dlopen` iBuilder itself.
+fn lc_fixture(name: &str) -> Fixture {
+    let f = platform_fixture(name);
+    write(
+        f.app.join("HyperCore"),
+        macho_bv(6, Some("HyperCore"), 1, 2),
+    );
+    set_mode(f.app.join("HyperCore"), 0o755);
+    f
+}
+
+#[test]
+fn ios_export_restores_a_container_converted_main_executable() {
+    let f = lc_fixture("lc-main-ios");
+    let rep = export(&request(&f, false), &Signing::Adhoc, &mut |_| {}, &|| false).unwrap();
+    let z = Zip::open(&rep.ipa);
+    let main = z.read(&format!("{APP}HyperCore"));
+    assert_eq!(filetype_of(&main), 2, "main executable still MH_DYLIB");
+    assert_ne!(flags_of(&main) & 0x0020_0000, 0, "MH_PIE not restored");
+    assert_eq!(platform_of(&main), Some(2), "iOS export retargeted");
+    for name in &BINARIES[1..] {
+        let bytes = z.read(&format!("{APP}{name}"));
+        assert_eq!(filetype_of(&bytes), 6, "{name} was converted");
+    }
+}
+
+#[test]
+fn tvos_export_restores_a_container_converted_main_executable() {
+    let f = lc_fixture("lc-main-tvos");
+    let rep = export(&request(&f, true), &Signing::Adhoc, &mut |_| {}, &|| false).unwrap();
+    let z = Zip::open(&rep.ipa);
+    let main = z.read(&format!("{APP}HyperCore"));
+    assert_eq!(filetype_of(&main), 2, "main executable still MH_DYLIB");
+    assert_ne!(flags_of(&main) & 0x0020_0000, 0, "MH_PIE not restored");
+    assert_eq!(
+        platform_of(&main),
+        Some(3),
+        "main executable still claims iOS"
+    );
+    for name in &BINARIES[1..] {
+        let bytes = z.read(&format!("{APP}{name}"));
+        assert_eq!(filetype_of(&bytes), 6, "{name} was converted");
+        assert_eq!(platform_of(&bytes), Some(3), "{name} still claims iOS");
+    }
+}
+
+#[test]
+fn export_leaves_a_normal_main_executable_alone() {
+    let f = platform_fixture("lc-main-normal");
+    let rep = export(&request(&f, false), &Signing::Adhoc, &mut |_| {}, &|| false).unwrap();
+    let z = Zip::open(&rep.ipa);
+    let main = z.read(&format!("{APP}HyperCore"));
+    assert_eq!(filetype_of(&main), 2);
+    // the fixture's own flags, untouched: the restore only fires on a converted (MH_DYLIB) image
+    assert_eq!(flags_of(&main), 0x0010_0085);
+}

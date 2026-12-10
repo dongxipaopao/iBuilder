@@ -1413,6 +1413,16 @@ fn sign_all(
                 io::copy(&mut src.take(*len), &mut out).map_err(io_err(what))?;
             }
         }
+        // the app's own executable: when iBuilder runs inside LiveContainer, the bundle it exports
+        // from carries a main executable the host converted to MH_DYLIB so it could dlopen it, and
+        // no installer accepts that as an app — put MH_EXECUTE back on the staged copy, before
+        // anything signs it, whichever platform the package targets
+        if *role == Role::Main {
+            macho::restore_main_executable(&dst).map_err(io_err(format!(
+                "restauration de l'exécutable {}",
+                orig.display()
+            )))?;
+        }
         // a tvOS package: the binaries themselves must claim the TV platform (installd and the TV
         // installers read the Mach-O, not the plist) — retarget the staged copy, before anything signs it
         if plan.target_tvos {

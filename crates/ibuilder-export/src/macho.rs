@@ -197,6 +197,40 @@ pub fn retarget_tvos(path: &Path) -> io::Result<bool> {
     Ok(changed)
 }
 
+/// Restores a staged main-executable copy that a container host converted to a dylib, in place:
+/// `MH_DYLIB` (6) becomes `MH_EXECUTE` (2) again and `MH_PIE` is set, as Xcode builds every app
+/// executable. LiveContainer loads a guest app by rewriting its main executable's filetype to
+/// `MH_DYLIB` so it can `dlopen` it; when iBuilder itself runs inside LiveContainer, the bundle it
+/// exports from carries that converted copy, and an IPA shipping it is refused by installd and by
+/// the TV installers alike (`filetype != MH_EXECUTE`). The conversion leaves `LC_MAIN`, the
+/// segments and `__PAGEZERO` in place (the host still needs the entry point), so the filetype word
+/// — and the `MH_PIE` bit, in case the host cleared it — is all there is to put back. An
+/// `LC_ID_DYLIB` the host inserted is left alone: dyld ignores it in a main executable, and
+/// removing it would mean rewriting the load-command table. Only ever called on the app's own
+/// executable (`Role::Main`): framework and loose dylibs keep their type. Returns whether any byte
+/// changed; anything that is not a thin 64-bit Mach-O, or already an executable, is left untouched.
+pub fn restore_main_executable(path: &Path) -> io::Result<bool> {
+    const MH_EXECUTE: u32 = 2;
+    const MH_DYLIB: u32 = 6;
+    const MH_PIE: u32 = 0x0020_0000;
+    let f = fs::OpenOptions::new().read(true).write(true).open(path)?;
+    let mut h = [0u8; 32];
+    if f.metadata()?.len() < 32 || f.read_exact_at(&mut h, 0).is_err() {
+        return Ok(false);
+    }
+    if u32::from_le_bytes(h[0..4].try_into().unwrap()) != 0xFEED_FACF {
+        return Ok(false);
+    }
+    if u32::from_le_bytes(h[12..16].try_into().unwrap()) != MH_DYLIB {
+        return Ok(false);
+    }
+    h[12..16].copy_from_slice(&MH_EXECUTE.to_le_bytes());
+    let flags = u32::from_le_bytes(h[24..28].try_into().unwrap()) | MH_PIE;
+    h[24..28].copy_from_slice(&flags.to_le_bytes());
+    f.write_all_at(&h[12..28], 12)?;
+    Ok(true)
+}
+
 /// The XML entitlements of the signature a thin Mach-O carries now (`None`: unsigned, or no entitlements blob).
 pub fn entitlements_of(path: &Path) -> Option<Vec<u8>> {
     let f = File::open(path).ok()?;
