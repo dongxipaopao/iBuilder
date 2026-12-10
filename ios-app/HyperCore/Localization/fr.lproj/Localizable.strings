@@ -733,7 +733,7 @@
 "Ajoute iCloud Drive ou un serveur NAS (SFTP) dans Réglages pour télécharger tes jeux ici." = "Ajoute iCloud Drive ou un serveur NAS (SFTP) dans Réglages pour télécharger tes jeux ici.";
 
 /* Library/LibraryView.swift */
-"Ajoute un .nsp, .xci, .nsz ou .nup avec le « + », ou configure iCloud ou un NAS dans Réglages : ses jeux s'affichent ici." = "Ajoute un .nsp, .xci, .nsz ou .nup avec le « + », ou configure iCloud ou un NAS dans Réglages : ses jeux s'affichent ici.";
+"Ajoute un .nsp, .xci, .nsz ou .nup avec le « + », ou configure WebDAV, un NAS ou iCloud dans Réglages : ses jeux s'affichent ici." = "Ajoute un .nsp, .xci, .nsz ou .nup avec le « + », ou configure WebDAV, un NAS ou iCloud dans Réglages : ses jeux s'affichent ici.";
 
 /* Build/BuildView.swift */
 "Ajoute un .nsp, .xci, .nsz ou .nup avec le « + », ou télécharge un jeu depuis l'onglet Transferts." = "Ajoute un .nsp, .xci, .nsz ou .nup avec le « + », ou télécharge un jeu depuis l'onglet Transferts.";
@@ -1734,7 +1734,7 @@
 "Compteur à l'écran" = "Compteur à l'écran";
 
 /* Build/BuildView.swift */
-"Configurer iCloud ou un NAS" = "Configurer iCloud ou un NAS";
+"Configurer WebDAV, un NAS ou iCloud" = "Configurer WebDAV, un NAS ou iCloud";
 
 /* Library/ModsSheet.swift */
 "Conflit avec « %@ » : ce mod l'emporte sur les mêmes octets" = "Conflit avec « %@ » : ce mod l'emporte sur les mêmes octets";
@@ -1917,7 +1917,7 @@
 "Depuis Fichiers" = "Depuis Fichiers";
 
 /* Build/BuildView.swift */
-"Depuis iCloud ou un NAS" = "Depuis iCloud ou un NAS";
+"Depuis WebDAV, un NAS ou iCloud" = "Depuis WebDAV, un NAS ou iCloud";
 
 /* Library/GameSheet.swift */
 "Depuis la NAS" = "Depuis la NAS";
@@ -2007,7 +2007,7 @@
 "Dossier refusé : iOS n'a pas donné de signet pour « %@ »." = "Dossier refusé : iOS n'a pas donné de signet pour « %@ ».";
 
 /* Settings/SettingsHome.swift */
-"Dossiers : iCloud, NAS, Fichiers" = "Dossiers : iCloud, NAS, Fichiers";
+"Dossiers : iCloud, Fichiers" = "Dossiers : iCloud, Fichiers";
 
 /* Settings/SettingsHome.swift */
 "Dossiers locaux & iCloud" = "Dossiers locaux & iCloud";
@@ -6696,7 +6696,7 @@
 
 /* Settings/SettingsHome.swift */
 "WebDAV" = "WebDAV";
-"Un serveur WebDAV (la fonction WebDAV d'une NAS, Nextcloud, un partage Apache ou nginx) : adresse, utilisateur et mot de passe, ce dernier dans le Trousseau de cet %@. Les jeux se téléchargent, ils ne s'y envoient pas." = "Un serveur WebDAV (la fonction WebDAV d'une NAS, Nextcloud, un partage Apache ou nginx) : adresse, utilisateur et mot de passe, ce dernier dans le Trousseau de cet %@. Les jeux se téléchargent, ils ne s'y envoient pas.";
+"Un serveur WebDAV (la fonction WebDAV d'une NAS, Nextcloud, un partage Apache ou nginx) : adresse, utilisateur et mot de passe, ce dernier dans le Trousseau de cet %@. Les jeux se téléchargent depuis le serveur, et les IPA exportés peuvent s'y envoyer." = "Un serveur WebDAV (la fonction WebDAV d'une NAS, Nextcloud, un partage Apache ou nginx) : adresse, utilisateur et mot de passe, ce dernier dans le Trousseau de cet %@. Les jeux se téléchargent depuis le serveur, et les IPA exportés peuvent s'y envoyer.";
 "Ajouter un serveur WebDAV…" = "Ajouter un serveur WebDAV…";
 "%@ n'apparaît plus dans la bibliothèque. Rien n'est supprimé, ni là-bas ni ici. Le mot de passe est effacé du Trousseau." = "%@ n'apparaît plus dans la bibliothèque. Rien n'est supprimé, ni là-bas ni ici. Le mot de passe est effacé du Trousseau.";
 

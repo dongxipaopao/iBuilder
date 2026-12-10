@@ -203,7 +203,7 @@
 "Agrandit l'image avec MetalFX au plus près de l'écran ; si la surface ne suit pas, repasse par un chemin indirect." = "Upscales the image with MetalFX as close to the screen as possible; if the surface can't keep up, it falls back to an indirect path.";
 "Ajout depuis un dossier" = "Adding from a folder";
 "Ajoute iCloud Drive ou un serveur NAS (SFTP) dans Réglages pour télécharger tes jeux ici." = "Add iCloud Drive or a NAS (SFTP) server in Settings to download your games here.";
-"Ajoute un .nsp, .xci, .nsz ou .nup avec le « + », ou configure iCloud ou un NAS dans Réglages : ses jeux s'affichent ici." = "Add an .nsp, .xci, .nsz, or .nup with '+', or configure iCloud or a NAS in Settings to show its games here.";
+"Ajoute un .nsp, .xci, .nsz ou .nup avec le « + », ou configure WebDAV, un NAS ou iCloud dans Réglages : ses jeux s'affichent ici." = "Add an .nsp, .xci, .nsz, or .nup with '+', or configure WebDAV, a NAS or iCloud in Settings to show its games here.";
 "Ajoute un .nsp, .xci, .nsz ou .nup avec le « + », ou télécharge un jeu depuis l'onglet Transferts." = "Add an .nsp, .xci, .nsz, or .nup with '+', or download a game from the Transfers tab.";
 "Ajoute un jeu dans la Bibliothèque pour régler ses accélérations." = "Add a game to the Library to set its accelerations.";
 "Ajouter" = "Add";
@@ -448,7 +448,7 @@
 "Complet" = "Full";
 "Compris" = "Got it";
 "Compteur à l'écran" = "On-screen counter";
-"Configurer iCloud ou un NAS" = "Set up iCloud or a NAS";
+"Configurer WebDAV, un NAS ou iCloud" = "Set up WebDAV, a NAS or iCloud";
 "Connexion…" = "Connecting…";
 "Conseil appliqué : %@." = "Suggestion applied: %@.";
 "Construit, mais pas encore pris en charge : %@" = "Built, but not supported yet: %@";
@@ -496,7 +496,7 @@
 "Dans les réglages de ce jeu, « Profil rapide » passera sur « Mémoire » : 30 images par seconde, 3D à moitié taille, moins de préparation de shaders. Tu pourras le changer ensuite." = "In this game's settings, \"Quick profile\" will switch to \"Memory\": 30 frames per second, 3D at half size, less shader preparation. You can change it afterwards.";
 "Dans les réglages de ce jeu, « Shaders manquants » passera sur « Continuer » : le jeu ne se met plus en pause quand un shader manque, il l'ignore." = "In this game's settings, \"Missing shaders\" will switch to \"Continue\": the game no longer pauses when a shader is missing, it skips it.";
 "Depuis Fichiers" = "From Files";
-"Depuis iCloud ou un NAS" = "From iCloud or a NAS";
+"Depuis WebDAV, un NAS ou iCloud" = "From WebDAV, a NAS or iCloud";
 "Depuis le NAS" = "From the NAS";
 "Depuis le NAS…" = "From the NAS…";
 "Dernier joué" = "Last played";
@@ -517,7 +517,7 @@
 "Dossier indisponible avec cette signature : dépose dans Fichiers" = "Folder unavailable with this signing: drop into Files";
 "Dossier parent (..)" = "Parent folder (..)";
 "Dossier refusé : iOS n'a pas donné de signet pour « %@ »." = "Folder refused: iOS gave no bookmark for \"%@\".";
-"Dossiers : iCloud, NAS, Fichiers" = "Folders: iCloud, NAS, Files";
+"Dossiers : iCloud, Fichiers" = "Folders: iCloud, Files";
 "Dossiers locaux & iCloud" = "Local folders & iCloud";
 "Double la fluidité (30 → 60 ou 60 → 120 images/s sur écran 120 Hz) en interpolant une image intermédiaire." = "Doubles smoothness (30 → 60 or 60 → 120 fps on a 120 Hz display) by interpolating an intermediate frame.";
 "Douce" = "Soft";
@@ -2245,7 +2245,7 @@
 "le mot de passe n'est plus dans le Trousseau" = "the password is no longer in the Keychain";
 "Identifiants WebDAV manquants." = "Missing WebDAV credentials.";
 "WebDAV" = "WebDAV";
-"Un serveur WebDAV (la fonction WebDAV d'une NAS, Nextcloud, un partage Apache ou nginx) : adresse, utilisateur et mot de passe, ce dernier dans le Trousseau de cet %@. Les jeux se téléchargent, ils ne s'y envoient pas." = "A WebDAV server (a NAS's WebDAV feature, Nextcloud, an Apache or nginx share): address, user and password, the password in the Keychain of this %@. Games are downloaded from it, not sent to it.";
+"Un serveur WebDAV (la fonction WebDAV d'une NAS, Nextcloud, un partage Apache ou nginx) : adresse, utilisateur et mot de passe, ce dernier dans le Trousseau de cet %@. Les jeux se téléchargent depuis le serveur, et les IPA exportés peuvent s'y envoyer." = "A WebDAV server (a NAS's WebDAV feature, Nextcloud, an Apache or nginx share): address, user and password, the password in the Keychain of this %@. Games are downloaded from the server, and exported IPAs can be sent to it.";
 "Ajouter un serveur WebDAV…" = "Add a WebDAV server…";
 "%@ n'apparaît plus dans la bibliothèque. Rien n'est supprimé, ni là-bas ni ici. Le mot de passe est effacé du Trousseau." = "%@ no longer appears in the library. Nothing is deleted, neither there nor here. The password is erased from the Keychain.";
 "Ajouter un serveur WebDAV" = "Add a WebDAV server";

@@ -203,7 +203,7 @@
 "Agrandit l'image avec MetalFX au plus près de l'écran ; si la surface ne suit pas, repasse par un chemin indirect." = "Escala la imagen con MetalFX lo más cerca posible de la pantalla; si la superficie no lo permite, pasa por una ruta indirecta.";
 "Ajout depuis un dossier" = "Añadir desde una carpeta";
 "Ajoute iCloud Drive ou un serveur NAS (SFTP) dans Réglages pour télécharger tes jeux ici." = "Añade iCloud Drive o un servidor NAS (SFTP) en Ajustes para descargar tus juegos aquí.";
-"Ajoute un .nsp, .xci, .nsz ou .nup avec le « + », ou configure iCloud ou un NAS dans Réglages : ses jeux s'affichent ici." = "Añade un .nsp, .xci, .nsz o .nup con «+», o configura iCloud o un NAS en Ajustes para ver sus juegos aquí.";
+"Ajoute un .nsp, .xci, .nsz ou .nup avec le « + », ou configure WebDAV, un NAS ou iCloud dans Réglages : ses jeux s'affichent ici." = "Añade un .nsp, .xci, .nsz o .nup con «+», o configura WebDAV, un NAS o iCloud en Ajustes para ver sus juegos aquí.";
 "Ajoute un .nsp, .xci, .nsz ou .nup avec le « + », ou télécharge un jeu depuis l'onglet Transferts." = "Añade un .nsp, .xci, .nsz o .nup con «+», o descarga un juego desde la pestaña Transferencias.";
 "Ajoute un jeu dans la Bibliothèque pour régler ses accélérations." = "Añade un juego a la Biblioteca para ajustar sus aceleraciones.";
 "Ajouter" = "Añadir";
@@ -448,7 +448,7 @@
 "Complet" = "Completo";
 "Compris" = "Entendido";
 "Compteur à l'écran" = "Contador en pantalla";
-"Configurer iCloud ou un NAS" = "Configurar iCloud o un NAS";
+"Configurer WebDAV, un NAS ou iCloud" = "Configurar WebDAV, un NAS o iCloud";
 "Connexion…" = "Conectando…";
 "Conseil appliqué : %@." = "Consejo aplicado: %@.";
 "Construit, mais pas encore pris en charge : %@" = "Compilado, pero aún no compatible: %@";
@@ -496,7 +496,7 @@
 "Dans les réglages de ce jeu, « Profil rapide » passera sur « Mémoire » : 30 images par seconde, 3D à moitié taille, moins de préparation de shaders. Tu pourras le changer ensuite." = "En los ajustes de este juego, «Perfil rápido» pasará a «Memoria»: 30 fotogramas por segundo, 3D a mitad de tamaño, menos preparación de shaders. Podrás cambiarlo después.";
 "Dans les réglages de ce jeu, « Shaders manquants » passera sur « Continuer » : le jeu ne se met plus en pause quand un shader manque, il l'ignore." = "En los ajustes de este juego, «Shaders que faltan» pasará a «Continuar»: el juego ya no se pausa cuando falta un shader, lo ignora.";
 "Depuis Fichiers" = "Desde Archivos";
-"Depuis iCloud ou un NAS" = "Desde iCloud o un NAS";
+"Depuis WebDAV, un NAS ou iCloud" = "Desde WebDAV, un NAS o iCloud";
 "Depuis le NAS" = "Desde el NAS";
 "Depuis le NAS…" = "Desde el NAS…";
 "Dernier joué" = "Último jugado";
@@ -517,7 +517,7 @@
 "Dossier indisponible avec cette signature : dépose dans Fichiers" = "Carpeta no disponible con esta firma: suéltalos en Archivos";
 "Dossier parent (..)" = "Carpeta superior (..)";
 "Dossier refusé : iOS n'a pas donné de signet pour « %@ »." = "Carpeta rechazada: iOS no dio un marcador para «%@».";
-"Dossiers : iCloud, NAS, Fichiers" = "Carpetas: iCloud, NAS, Archivos";
+"Dossiers : iCloud, Fichiers" = "Carpetas: iCloud, Archivos";
 "Dossiers locaux & iCloud" = "Carpetas locales e iCloud";
 "Double la fluidité (30 → 60 ou 60 → 120 images/s sur écran 120 Hz) en interpolant une image intermédiaire." = "Duplica la fluidez (30 → 60 o 60 → 120 fotogramas/s en pantalla de 120 Hz) interpolando un fotograma intermedio.";
 "Douce" = "Suave";
@@ -2245,7 +2245,7 @@
 "le mot de passe n'est plus dans le Trousseau" = "la contraseña ya no está en el Llavero";
 "Identifiants WebDAV manquants." = "Faltan las credenciales WebDAV.";
 "WebDAV" = "WebDAV";
-"Un serveur WebDAV (la fonction WebDAV d'une NAS, Nextcloud, un partage Apache ou nginx) : adresse, utilisateur et mot de passe, ce dernier dans le Trousseau de cet %@. Les jeux se téléchargent, ils ne s'y envoient pas." = "Un servidor WebDAV (la función WebDAV de un NAS, Nextcloud, un recurso compartido de Apache o nginx): dirección, usuario y contraseña, esta última en el Llavero de este %@. Los juegos se descargan desde él, no se envían a él.";
+"Un serveur WebDAV (la fonction WebDAV d'une NAS, Nextcloud, un partage Apache ou nginx) : adresse, utilisateur et mot de passe, ce dernier dans le Trousseau de cet %@. Les jeux se téléchargent depuis le serveur, et les IPA exportés peuvent s'y envoyer." = "Un servidor WebDAV (la función WebDAV de un NAS, Nextcloud, un recurso compartido de Apache o nginx): dirección, usuario y contraseña, esta última en el Llavero de este %@. Los juegos se descargan desde el servidor, y los IPA exportados pueden enviarse a él.";
 "Ajouter un serveur WebDAV…" = "Añadir un servidor WebDAV…";
 "%@ n'apparaît plus dans la bibliothèque. Rien n'est supprimé, ni là-bas ni ici. Le mot de passe est effacé du Trousseau." = "%@ ya no aparece en la biblioteca. No se borra nada, ni allí ni aquí. La contraseña se borra del Llavero.";
 "Ajouter un serveur WebDAV" = "Añadir un servidor WebDAV";

@@ -203,7 +203,7 @@
 "Agrandit l'image avec MetalFX au plus près de l'écran ; si la surface ne suit pas, repasse par un chemin indirect." = "用 MetalFX 尽可能贴近屏幕地放大图像；如果表面跟不上，则改走间接路径。";
 "Ajout depuis un dossier" = "从文件夹添加";
 "Ajoute iCloud Drive ou un serveur NAS (SFTP) dans Réglages pour télécharger tes jeux ici." = "请在“设置”中添加 iCloud Drive 或 NAS (SFTP) 服务器以在此下载游戏。";
-"Ajoute un .nsp, .xci, .nsz ou .nup avec le « + », ou configure iCloud ou un NAS dans Réglages : ses jeux s'affichent ici." = "使用“+”添加 .nsp、.xci、.nsz 或 .nup，或在“设置”中配置 iCloud 或 NAS 以显示其中的游戏。";
+"Ajoute un .nsp, .xci, .nsz ou .nup avec le « + », ou configure WebDAV, un NAS ou iCloud dans Réglages : ses jeux s'affichent ici." = "使用“+”添加 .nsp、.xci、.nsz 或 .nup，或在“设置”中配置 WebDAV、NAS 或 iCloud 以显示其中的游戏。";
 "Ajoute un .nsp, .xci, .nsz ou .nup avec le « + », ou télécharge un jeu depuis l'onglet Transferts." = "使用“+”添加 .nsp、.xci、.nsz 或 .nup，或从“传输”标签页下载游戏。";
 "Ajoute un jeu dans la Bibliothèque pour régler ses accélérations." = "在资源库中添加一个游戏，即可调整它的加速项。";
 "Ajouter" = "添加";
@@ -448,7 +448,7 @@
 "Complet" = "完整";
 "Compris" = "好的";
 "Compteur à l'écran" = "屏幕计数器";
-"Configurer iCloud ou un NAS" = "配置 iCloud 或 NAS";
+"Configurer WebDAV, un NAS ou iCloud" = "配置 WebDAV、NAS 或 iCloud";
 "Connexion…" = "正在连接…";
 "Conseil appliqué : %@." = "已应用建议：%@。";
 "Construit, mais pas encore pris en charge : %@" = "已构建，但尚不支持：%@";
@@ -496,7 +496,7 @@
 "Dans les réglages de ce jeu, « Profil rapide » passera sur « Mémoire » : 30 images par seconde, 3D à moitié taille, moins de préparation de shaders. Tu pourras le changer ensuite." = "在此游戏的设置中，「快速配置」将切换为「内存」：30 帧、3D 半尺寸、更少的着色器准备。之后你可以再更改。";
 "Dans les réglages de ce jeu, « Shaders manquants » passera sur « Continuer » : le jeu ne se met plus en pause quand un shader manque, il l'ignore." = "在此游戏的设置中，「缺失的着色器」将切换为「继续」：缺少着色器时游戏不再暂停，而是忽略它。";
 "Depuis Fichiers" = "从“文件”";
-"Depuis iCloud ou un NAS" = "从 iCloud 或 NAS";
+"Depuis WebDAV, un NAS ou iCloud" = "从 WebDAV、NAS 或 iCloud";
 "Depuis le NAS" = "从 NAS";
 "Depuis le NAS…" = "从 NAS…";
 "Dernier joué" = "最近游玩";
@@ -517,7 +517,7 @@
 "Dossier indisponible avec cette signature : dépose dans Fichiers" = "此签名下无法使用文件夹：请放入「文件」";
 "Dossier parent (..)" = "上级文件夹 (..)";
 "Dossier refusé : iOS n'a pas donné de signet pour « %@ »." = "文件夹被拒绝：iOS 没有提供「%@」的书签。";
-"Dossiers : iCloud, NAS, Fichiers" = "文件夹：iCloud、NAS、文件";
+"Dossiers : iCloud, Fichiers" = "文件夹：iCloud、文件";
 "Dossiers locaux & iCloud" = "本地文件夹与 iCloud";
 "Double la fluidité (30 → 60 ou 60 → 120 images/s sur écran 120 Hz) en interpolant une image intermédiaire." = "通过插值生成中间帧将流畅度翻倍（30 → 60，或在 120 Hz 屏幕上达到 60 → 120 帧/秒）。";
 "Douce" = "轻度";
@@ -2245,7 +2245,7 @@
 "le mot de passe n'est plus dans le Trousseau" = "密码已不在钥匙串中";
 "Identifiants WebDAV manquants." = "缺少 WebDAV 登录信息。";
 "WebDAV" = "WebDAV";
-"Un serveur WebDAV (la fonction WebDAV d'une NAS, Nextcloud, un partage Apache ou nginx) : adresse, utilisateur et mot de passe, ce dernier dans le Trousseau de cet %@. Les jeux se téléchargent, ils ne s'y envoient pas." = "一台 WebDAV 服务器（NAS 的 WebDAV 功能、Nextcloud、Apache 或 nginx 共享）：地址、用户名和密码，密码存放在这台 %@ 的钥匙串中。游戏从服务器下载，不会上传到服务器。";
+"Un serveur WebDAV (la fonction WebDAV d'une NAS, Nextcloud, un partage Apache ou nginx) : adresse, utilisateur et mot de passe, ce dernier dans le Trousseau de cet %@. Les jeux se téléchargent depuis le serveur, et les IPA exportés peuvent s'y envoyer." = "一台 WebDAV 服务器（NAS 的 WebDAV 功能、Nextcloud、Apache 或 nginx 共享）：地址、用户名和密码，密码存放在这台 %@ 的钥匙串中。游戏从服务器下载，导出的 IPA 也可以发送到服务器。";
 "Ajouter un serveur WebDAV…" = "添加 WebDAV 服务器…";
 "%@ n'apparaît plus dans la bibliothèque. Rien n'est supprimé, ni là-bas ni ici. Le mot de passe est effacé du Trousseau." = "%@ 不再出现在游戏库中。服务器和本机上的任何内容都不会被删除。密码将从钥匙串中清除。";
 "Ajouter un serveur WebDAV" = "添加 WebDAV 服务器";

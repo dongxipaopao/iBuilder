@@ -489,7 +489,7 @@ struct SettingsHome: View {
                     Hairline()
                 }
                 Button { page = "sources" } label: {
-                    ListRow(title: "Ajouter une source", value: sources.sources.isEmpty ? "iCloud, NAS (SFTP), dossier" : nil, symbol: "plus")
+                    ListRow(title: "Ajouter une source", value: sources.sources.isEmpty ? "WebDAV, NAS (SFTP), iCloud, dossier" : nil, symbol: "plus")
                 }.buttonStyle(.plain)
                 // shown while a source is chosen even when none is usable now: its « (indisponible) » line is reachable and « Désactivé » can be picked
                 if !UploadStore.shared.targets.isEmpty || !autoSaveSourceId.isEmpty {
@@ -977,22 +977,17 @@ struct SourcesPage: View {
                 UploadsCard()
 
                 HStack(spacing: 6) {
-                    SectionLabel(title: "Dossiers : iCloud, NAS, Fichiers")
+                    SectionLabel(title: "WebDAV")
                     InfoHintButton(
-                        title: "Dossiers locaux & iCloud",
-                        message: "Choisis un dossier dans l'app Fichiers (iCloud Drive, Drive, Dropbox ou partage SMB). iBuilderNX garde un signet, lit le dossier et un niveau de sous-dossiers, et copie un jeu à la demande."
+                        title: "WebDAV",
+                        message: "Un serveur WebDAV (la fonction WebDAV d'une NAS, Nextcloud, un partage Apache ou nginx) : adresse, utilisateur et mot de passe, ce dernier dans le Trousseau de cet \(DeviceCompat.deviceWord). Les jeux se téléchargent depuis le serveur, et les IPA exportés peuvent s'y envoyer."
                     )
                 }
                 GroupCard {
-                    let folders = sources.sources.filter { $0.kind == .folder }
-                    ForEach(folders) { s in sourceRow(s); Hairline() }
-                    if ImportMode.copyOnly {
-                        ListRow(title: "Ajouter un dossier", value: "indisponible", symbol: "folder.badge.plus")
-                        Text("Avec cette signature (FlareStore), iOS refuse d'ouvrir un dossier sur place. Dépose les jeux dans Fichiers › iBuilderNX › games, ou utilise le NAS SFTP.")
-                            .font(Theme.body(12)).foregroundStyle(Theme.warn).fixedSize(horizontal: false, vertical: true)
-                    } else {
-                        Button { addFolder = true } label: { ListRow(title: "Ajouter un dossier", value: nil, symbol: "folder.badge.plus") }.buttonStyle(.plain)
-                    }
+                    let servers = sources.sources.filter { $0.kind == .webdav }
+                    ForEach(servers) { s in sourceRow(s); Hairline() }
+                    Button { webdavSheet = WebDAVTarget(source: nil) } label: { ListRow(title: "Ajouter un serveur WebDAV…", symbol: "globe") }
+                        .buttonStyle(.plain).accessibilityIdentifier("webdav-add")
                 }
 
                 HStack(spacing: 6) {
@@ -1010,17 +1005,22 @@ struct SourcesPage: View {
                 }
 
                 HStack(spacing: 6) {
-                    SectionLabel(title: "WebDAV")
+                    SectionLabel(title: "Dossiers : iCloud, Fichiers")
                     InfoHintButton(
-                        title: "WebDAV",
-                        message: "Un serveur WebDAV (la fonction WebDAV d'une NAS, Nextcloud, un partage Apache ou nginx) : adresse, utilisateur et mot de passe, ce dernier dans le Trousseau de cet \(DeviceCompat.deviceWord). Les jeux se téléchargent, ils ne s'y envoient pas."
+                        title: "Dossiers locaux & iCloud",
+                        message: "Choisis un dossier dans l'app Fichiers (iCloud Drive, Drive, Dropbox ou partage SMB). iBuilderNX garde un signet, lit le dossier et un niveau de sous-dossiers, et copie un jeu à la demande."
                     )
                 }
                 GroupCard {
-                    let servers = sources.sources.filter { $0.kind == .webdav }
-                    ForEach(servers) { s in sourceRow(s); Hairline() }
-                    Button { webdavSheet = WebDAVTarget(source: nil) } label: { ListRow(title: "Ajouter un serveur WebDAV…", symbol: "globe") }
-                        .buttonStyle(.plain).accessibilityIdentifier("webdav-add")
+                    let folders = sources.sources.filter { $0.kind == .folder }
+                    ForEach(folders) { s in sourceRow(s); Hairline() }
+                    if ImportMode.copyOnly {
+                        ListRow(title: "Ajouter un dossier", value: "indisponible", symbol: "folder.badge.plus")
+                        Text("Avec cette signature (FlareStore), iOS refuse d'ouvrir un dossier sur place. Dépose les jeux dans Fichiers › iBuilderNX › games, ou utilise le NAS SFTP.")
+                            .font(Theme.body(12)).foregroundStyle(Theme.warn).fixedSize(horizontal: false, vertical: true)
+                    } else {
+                        Button { addFolder = true } label: { ListRow(title: "Ajouter un dossier", value: nil, symbol: "folder.badge.plus") }.buttonStyle(.plain)
+                    }
                 }
             }
             .padding(Theme.inset)

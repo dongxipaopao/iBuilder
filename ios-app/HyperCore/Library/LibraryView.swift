@@ -202,7 +202,7 @@ struct LibraryView: View {
                     } else {
                         Button { pickFolder = true } label: { Label("Ajouter depuis un dossier sans copier", systemImage: "folder.badge.plus") }
                     }
-                    Button { shelf.requestedTab = "Sources" } label: { Label("Depuis iCloud ou un NAS", systemImage: "icloud") }
+                    Button { shelf.requestedTab = "Sources" } label: { Label("Depuis WebDAV, un NAS ou iCloud", systemImage: "icloud") }
                     Button { howTo = true } label: { Label("Comment ajouter depuis Fichiers", systemImage: "square.and.arrow.up") }
                 } label: {
                     Image(systemName: "plus")
@@ -378,7 +378,7 @@ struct LibraryView: View {
             Text("Aucun jeu pour l'instant")
                 .font(Theme.display(20, .semibold))
                 .foregroundStyle(Theme.text)
-            Text("Ajoute un .nsp, .xci, .nsz ou .nup avec le « + », ou configure iCloud ou un NAS dans Réglages : ses jeux s'affichent ici.")
+            Text("Ajoute un .nsp, .xci, .nsz ou .nup avec le « + », ou configure WebDAV, un NAS ou iCloud dans Réglages : ses jeux s'affichent ici.")
                 .font(Theme.body(13))
                 .foregroundStyle(Theme.muted)
                 .multilineTextAlignment(.center)

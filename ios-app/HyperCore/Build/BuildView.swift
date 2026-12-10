@@ -149,7 +149,7 @@ struct BuildView: View {
                 } else {
                     Button { pickFolder = true } label: { Label("Ajouter depuis un dossier sans copier", systemImage: "folder.badge.plus") }
                 }
-                Button { shelf.requestedTab = "Sources" } label: { Label("Depuis iCloud ou un NAS", systemImage: "icloud") }
+                Button { shelf.requestedTab = "Sources" } label: { Label("Depuis WebDAV, un NAS ou iCloud", systemImage: "icloud") }
                 Button { howTo = true } label: { Label("Comment ajouter depuis Fichiers", systemImage: "square.and.arrow.up") }
             } label: {
                 Image(systemName: "plus").font(.system(size: 16, weight: .bold)).foregroundStyle(Theme.onAccent)
@@ -920,7 +920,7 @@ struct BuildView: View {
                 .foregroundStyle(Theme.muted)
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: 300)
-            CapsuleButton(title: "Configurer iCloud ou un NAS", symbol: "icloud", height: 44, font: 14) {
+            CapsuleButton(title: "Configurer WebDAV, un NAS ou iCloud", symbol: "icloud", height: 44, font: 14) {
                 shelf.requestedTab = "Sources"
             }
             .frame(maxWidth: 260)

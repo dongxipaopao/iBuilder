@@ -276,7 +276,7 @@ Localizable	Affiché	Affiché	-	translate	Library/LibraryView.swift:194
 Localizable	Agrandit l'image avec MetalFX au plus près de l'écran ; si la surface ne suit pas, repasse par un chemin indirect.	Agrandit l'image avec MetalFX au plus près de l'écran ; si la surface ne suit pas, repasse par un chemin indirect.	-	translate	Engine/Engine.swift:224
 Localizable	Ajout depuis un dossier	Ajout depuis un dossier	-	translate	Build/BuildView.swift:631
 Localizable	Ajoute iCloud Drive ou un serveur NAS (SFTP) dans Réglages pour télécharger tes jeux ici.	Ajoute iCloud Drive ou un serveur NAS (SFTP) dans Réglages pour télécharger tes jeux ici.	-	translate	Build/BuildView.swift:918
-Localizable	Ajoute un .nsp, .xci, .nsz ou .nup avec le « + », ou configure iCloud ou un NAS dans Réglages : ses jeux s'affichent ici.	Ajoute un .nsp, .xci, .nsz ou .nup avec le « + », ou configure iCloud ou un NAS dans Réglages : ses jeux s'affichent ici.	-	translate	Library/LibraryView.swift:381
+Localizable	Ajoute un .nsp, .xci, .nsz ou .nup avec le « + », ou configure WebDAV, un NAS ou iCloud dans Réglages : ses jeux s'affichent ici.	Ajoute un .nsp, .xci, .nsz ou .nup avec le « + », ou configure WebDAV, un NAS ou iCloud dans Réglages : ses jeux s'affichent ici.	-	translate	Library/LibraryView.swift:381
 Localizable	Ajoute un .nsp, .xci, .nsz ou .nup avec le « + », ou télécharge un jeu depuis l'onglet Transferts.	Ajoute un .nsp, .xci, .nsz ou .nup avec le « + », ou télécharge un jeu depuis l'onglet Transferts.	-	translate	Build/BuildView.swift:900
 Localizable	Ajoute un jeu dans la Bibliothèque pour régler ses accélérations.	Ajoute un jeu dans la Bibliothèque pour régler ses accélérations.	-	translate	Build/BuildToolsView.swift:47
 Localizable	Ajoute une carte ou une page de guide : elle s'affiche en jeu, zoomable.	Ajoute une carte ou une page de guide : elle s'affiche en jeu, zoomable.	-	translate	Library/GameGuideViews.swift:123
@@ -609,7 +609,7 @@ Localizable	Compilé en source Metal (.metal) sur cet appareil (%lld shaders). A
 Localizable	Complet	Complet	-	translate	Library/GameSettingsCard.swift:1085
 Localizable	Compris	Compris	-	translate	App/Theme.swift:434; System/DrawNothing.swift:108
 Localizable	Compteur à l'écran	Compteur à l'écran	-	translate	Build/PlayerView.swift:782; Engine/HostCapabilities.swift:54
-Localizable	Configurer iCloud ou un NAS	Configurer iCloud ou un NAS	-	translate	Build/BuildView.swift:923
+Localizable	Configurer WebDAV, un NAS ou iCloud	Configurer WebDAV, un NAS ou iCloud	-	translate	Build/BuildView.swift:923
 Localizable	Conflit avec « %@ » : ce mod l'emporte sur les mêmes octets	Conflit avec « %@ » : ce mod l'emporte sur les mêmes octets	%@	translate	Library/ModsSheet.swift:246
 Localizable	Conflit avec « %@ » : ses patchs écrasent une partie de ce mod	Conflit avec « %@ » : ses patchs écrasent une partie de ce mod	%@	translate	Library/ModsSheet.swift:249
 Localizable	Connexion chiffrée (SSH/SFTP) avec clé serveur épinglée. Le mot de passe ou la clé privée reste dans le Trousseau de cet %@. « Envoyer… » permet aussi d'y déposer jeux, exports et sauvegardes.	Connexion chiffrée (SSH/SFTP) avec clé serveur épinglée. Le mot de passe ou la clé privée reste dans le Trousseau de cet %@. « Envoyer… » permet aussi d'y déposer jeux, exports et sauvegardes.	%@	translate	Settings/SettingsHome.swift:998
@@ -670,7 +670,7 @@ Localizable	Dans les réglages de ce jeu, « Profil rapide » passera sur « Mé
 Localizable	Dans les réglages de ce jeu, « Shaders manquants » passera sur « Continuer » : le jeu ne se met plus en pause quand un shader manque, il l'ignore.	Dans les réglages de ce jeu, « Shaders manquants » passera sur « Continuer » : le jeu ne se met plus en pause quand un shader manque, il l'ignore.	-	translate	System/CrashDoctor.swift:104
 Localizable	Date de la partie : %@	Date de la partie : %@	%@	translate	System/CompatCardLogic.swift:44
 Localizable	Depuis Fichiers	Depuis Fichiers	-	translate	App/RootView.swift:612
-Localizable	Depuis iCloud ou un NAS	Depuis iCloud ou un NAS	-	translate	Build/BuildView.swift:152; Library/LibraryView.swift:205
+Localizable	Depuis WebDAV, un NAS ou iCloud	Depuis WebDAV, un NAS ou iCloud	-	translate	Build/BuildView.swift:152; Library/LibraryView.swift:205
 Localizable	Depuis la NAS	Depuis la NAS	-	translate	Library/GameSheet.swift:988
 Localizable	Depuis la NAS…	Depuis la NAS…	-	translate	Settings/EngineHostCard.swift:254
 Localizable	Depuis le NAS	Depuis le NAS	-	translate	App/RootView.swift:606
@@ -700,7 +700,7 @@ Localizable	Dossier Games	Dossier Games	-	translate	Settings/SettingsView.swift:
 Localizable	Dossier indisponible avec cette signature : dépose dans Fichiers	Dossier indisponible avec cette signature : dépose dans Fichiers	-	translate	Build/BuildView.swift:148; Library/LibraryView.swift:201
 Localizable	Dossier parent (..)	Dossier parent (..)	-	translate	Settings/SFTPSetup.swift:257
 Localizable	Dossier refusé : iOS n'a pas donné de signet pour « %@ ».	Dossier refusé : iOS n'a pas donné de signet pour « %@ ».	%@	translate	Engine/Sources.swift:396
-Localizable	Dossiers : iCloud, NAS, Fichiers	Dossiers : iCloud, NAS, Fichiers	-	translate	Settings/SettingsHome.swift:976
+Localizable	Dossiers : iCloud, Fichiers	Dossiers : iCloud, Fichiers	-	translate	Settings/SettingsHome.swift:1008
 Localizable	Dossiers locaux & iCloud	Dossiers locaux & iCloud	-	translate	Settings/SettingsHome.swift:978
 Localizable	Double la fluidité (30 → 60 ou 60 → 120 images/s sur écran 120 Hz) en interpolant une image intermédiaire.	Double la fluidité (30 → 60 ou 60 → 120 images/s sur écran 120 Hz) en interpolant une image intermédiaire.	-	translate	Library/GameSettingsCard.swift:1076
 Localizable	Douce	Douce	-	translate	Library/GameSettingsCard.swift:1006
@@ -2278,7 +2278,7 @@ Localizable	le mot de passe n'est plus dans le Trousseau : ouvre la source et sa
 Localizable	le mot de passe n'est plus dans le Trousseau	le mot de passe n'est plus dans le Trousseau	-	translate	Engine/Sources.swift:1081
 Localizable	Identifiants WebDAV manquants.	Identifiants WebDAV manquants.	-	translate	Engine/SourceTransfers.swift:676
 Localizable	WebDAV	WebDAV	-	neutral	Settings/SettingsHome.swift:1013
-Localizable	Un serveur WebDAV (la fonction WebDAV d'une NAS, Nextcloud, un partage Apache ou nginx) : adresse, utilisateur et mot de passe, ce dernier dans le Trousseau de cet %@. Les jeux se téléchargent, ils ne s'y envoient pas.	Un serveur WebDAV (la fonction WebDAV d'une NAS, Nextcloud, un partage Apache ou nginx) : adresse, utilisateur et mot de passe, ce dernier dans le Trousseau de cet %@. Les jeux se téléchargent, ils ne s'y envoient pas.	%@	translate	Settings/SettingsHome.swift:1016
+Localizable	Un serveur WebDAV (la fonction WebDAV d'une NAS, Nextcloud, un partage Apache ou nginx) : adresse, utilisateur et mot de passe, ce dernier dans le Trousseau de cet %@. Les jeux se téléchargent depuis le serveur, et les IPA exportés peuvent s'y envoyer.	Un serveur WebDAV (la fonction WebDAV d'une NAS, Nextcloud, un partage Apache ou nginx) : adresse, utilisateur et mot de passe, ce dernier dans le Trousseau de cet %@. Les jeux se téléchargent depuis le serveur, et les IPA exportés peuvent s'y envoyer.	%@	translate	Settings/SettingsHome.swift:983
 Localizable	Ajouter un serveur WebDAV…	Ajouter un serveur WebDAV…	-	translate	Settings/SettingsHome.swift:1022
 Localizable	%@ n'apparaît plus dans la bibliothèque. Rien n'est supprimé, ni là-bas ni ici. Le mot de passe est effacé du Trousseau.	%@ n'apparaît plus dans la bibliothèque. Rien n'est supprimé, ni là-bas ni ici. Le mot de passe est effacé du Trousseau.	%@	translate	Settings/SettingsHome.swift:1048
 Localizable	Ajouter un serveur WebDAV	Ajouter un serveur WebDAV	-	translate	Settings/WebDAVSetup.swift:3
