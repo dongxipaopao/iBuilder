@@ -2311,3 +2311,14 @@ Localizable	Scanne ce code avec ton téléphone, puis envoie le fichier depuis l
 Localizable	Depuis un serveur WebDAV	Depuis un serveur WebDAV	-	translate	Player/TVRomfsImport.swift:423
 Localizable	Chemin du fichier (ex. /dav/Jeux/RomFS.img)	Chemin du fichier (ex. /dav/Jeux/RomFS.img)	-	translate	Player/TVRomfsImport.swift:441
 Localizable	Cet export allégé n'inclut pas RomFS.img. Envoie-le depuis ton téléphone (code QR) ou télécharge-le depuis ton serveur WebDAV.	Cet export allégé n'inclut pas RomFS.img. Envoie-le depuis ton téléphone (code QR) ou télécharge-le depuis ton serveur WebDAV.	-	translate	Player/PlayerHome.swift:714
+Localizable	Enregistrer IPA + RomFS.img	Enregistrer IPA + RomFS.img	-	translate	Library/ExportSheet.swift:647
+Localizable	Enregistrer IPA + RomFS.img + shaders	Enregistrer IPA + RomFS.img + shaders	-	translate	Library/ExportSheet.swift:647
+Localizable	Envoyer IPA + RomFS.img	Envoyer IPA + RomFS.img	-	translate	Library/ExportSheet.swift:652
+Localizable	Envoyer IPA + RomFS.img + shaders	Envoyer IPA + RomFS.img + shaders	-	translate	Library/ExportSheet.swift:652
+Localizable	Envoi interrompu : %@ n'est pas parti. Les fichiers déjà envoyés restent en place.	Envoi interrompu : %@ n'est pas parti. Les fichiers déjà envoyés restent en place.	%@	translate	Library/ExportSheet.swift:692
+Localizable	Réessayer %@	Réessayer %@	%@	translate	Library/ExportSheet.swift:702
+Localizable	%lld/%lld %@ — %lld %%	%lld/%lld %@ — %lld %%	%lld %lld %@ %lld	neutral	Library/ExportSheet.swift:716
+Localizable	%lld fichiers envoyés dans le même dossier.	%lld fichiers envoyés dans le même dossier.	%lld	translate	Library/ExportSheet.swift:725
+Localizable	RomFS.img	RomFS.img	-	neutral	Library/ExportSheet.swift:771
+Localizable	« Enregistrer » et « Envoyer » emportent l'IPA et RomFS.img ensemble, dans le même dossier.	« Enregistrer » et « Envoyer » emportent l'IPA et RomFS.img ensemble, dans le même dossier.	-	translate	Library/ExportSheet.swift:772
+Localizable	Fichiers enregistrés dans Fichiers.	Fichiers enregistrés dans Fichiers.	-	translate	Library/ExportSheet.swift:1095

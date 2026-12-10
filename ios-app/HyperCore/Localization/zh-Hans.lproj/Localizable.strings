@@ -2278,3 +2278,12 @@
 "Depuis un serveur WebDAV" = "从 WebDAV 服务器";
 "Chemin du fichier (ex. /dav/Jeux/RomFS.img)" = "文件路径（例如 /dav/Jeux/RomFS.img）";
 "Cet export allégé n'inclut pas RomFS.img. Envoie-le depuis ton téléphone (code QR) ou télécharge-le depuis ton serveur WebDAV." = "此精简导出包不包含 RomFS.img。请用手机扫码发送，或从你的 WebDAV 服务器下载。";
+"Enregistrer IPA + RomFS.img" = "存储 IPA + RomFS.img";
+"Enregistrer IPA + RomFS.img + shaders" = "存储 IPA + RomFS.img + 着色器";
+"Envoyer IPA + RomFS.img" = "发送 IPA + RomFS.img";
+"Envoyer IPA + RomFS.img + shaders" = "发送 IPA + RomFS.img + 着色器";
+"Envoi interrompu : %@ n'est pas parti. Les fichiers déjà envoyés restent en place." = "发送中断：%@ 未能发出。已发送的文件保持原样。";
+"Réessayer %@" = "重试 %@";
+"%lld fichiers envoyés dans le même dossier." = "%lld 个文件已发送到同一文件夹。";
+"« Enregistrer » et « Envoyer » emportent l'IPA et RomFS.img ensemble, dans le même dossier." = "“存储”和“发送”会把 IPA 与 RomFS.img 一起放进同一文件夹。";
+"Fichiers enregistrés dans Fichiers." = "文件已保存到“文件”。";

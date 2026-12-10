@@ -31,6 +31,8 @@ struct ExportSheet: View {
     @State private var didDefaultShaders = false
     @State private var didDefaultRomfs = false
     @State private var fileSaveFeedback: (text: String, ok: Bool)?
+    /// tvOS slim export: the IPA + RomFS.img (+ shader pack) send under way, one file after another to the same folder.
+    @State private var bundleSend: BundleSend?
 
     private let embedDefaultLimit: Int64 = 4 << 30
     private let sideloadLimit: Int64 = 4 << 30
@@ -116,7 +118,8 @@ struct ExportSheet: View {
         .sheet(item: $webdavPick) { src in
             if let url = export.result {
                 WebDAVFolderPicker(source: src) { folder in
-                    uploads.upload(file: url, kind: .export, title: url.lastPathComponent, to: src.id, webdavFolder: folder)
+                    if let files = bundleFiles { sendBundle(files, to: src.id, webdavFolder: folder) }
+                    else { uploads.upload(file: url, kind: .export, title: url.lastPathComponent, to: src.id, webdavFolder: folder) }
                 }
             }
         }
@@ -626,6 +629,115 @@ struct ExportSheet: View {
         .buttonStyle(.plain)
     }
 
+    // MARK: - tvOS slim export: the IPA and its RomFS.img travel together
+
+    /// A tvOS slim export's files, in send order: the IPA, then RomFS.img, then the shader pack when it was left out
+    /// too. `nil` for every other export (iOS included) and when the img is not there: the store/send actions then
+    /// carry the IPA alone, exactly as before.
+    private var bundleFiles: [URL]? {
+        guard export.resultTargetTvOS, export.resultOmittedRomfs, let ipa = export.result,
+              let img = export.resultRomfs, FileManager.default.fileExists(atPath: img.path) else { return nil }
+        var files = [ipa, img]
+        if let pack = export.resultShaderPack, FileManager.default.fileExists(atPath: pack.path) { files.append(pack) }
+        return files
+    }
+
+    private var storeLabel: LocalizedStringKey {
+        guard let files = bundleFiles else { return "Enregistrer" }
+        return files.count > 2 ? "Enregistrer IPA + RomFS.img + shaders" : "Enregistrer IPA + RomFS.img"
+    }
+
+    private var sendLabel: LocalizedStringKey {
+        guard let files = bundleFiles else { return "Envoyer" }
+        return files.count > 2 ? "Envoyer IPA + RomFS.img + shaders" : "Envoyer IPA + RomFS.img"
+    }
+
+    /// A bundle send is under way (not failed, not done): the send actions stay disabled until it settles.
+    private var bundleSending: Bool {
+        bundleSend.map { $0.failed == nil && $0.index < $0.files.count } ?? false
+    }
+
+    /// Sends the bundle one file after another into the same folder of the same target (`webdavFolder`: the folder
+    /// picked on the server). A failure stops the chain where it is: the files already sent stay sent, and the
+    /// completion area offers to retry from the file that failed.
+    private func sendBundle(_ files: [URL], to targetId: String, webdavFolder: String? = nil) {
+        bundleSend = BundleSend(files: files, index: 0, targetId: targetId, webdavFolder: webdavFolder, failed: nil)
+        sendBundleNext()
+    }
+
+    private func sendBundleNext() {
+        guard let send = bundleSend, send.failed == nil, send.index < send.files.count else { return }
+        let file = send.files[send.index]
+        // already on its way (sent from elsewhere): UploadStore would refuse silently, so stop here and say which file
+        guard !uploads.isRunning(file: file, kind: .export) else {
+            bundleSend?.failed = file.lastPathComponent
+            return
+        }
+        uploads.upload(file: file, kind: .export, title: file.lastPathComponent, to: send.targetId,
+                       webdavFolder: send.webdavFolder) { ok in
+            guard bundleSend != nil else { return }
+            if ok {
+                bundleSend?.index += 1
+                sendBundleNext()
+            } else {
+                bundleSend?.failed = file.lastPathComponent
+            }
+        }
+    }
+
+    /// The bundle send's line in the completion area: which file is going (``1/2``…), the failure and its retry, or done.
+    @ViewBuilder
+    private func bundleStatus(_ send: BundleSend, palette: CoverPalette) -> some View {
+        if let failed = send.failed {
+            Text(String(localized: "Envoi interrompu : \(failed) n'est pas parti. Les fichiers déjà envoyés restent en place."))
+                .font(Theme.body(12, .medium))
+                .foregroundStyle(Theme.error)
+                .fixedSize(horizontal: false, vertical: true)
+            Button {
+                bundleSend?.failed = nil
+                sendBundleNext()
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "arrow.clockwise").font(.system(size: 13, weight: .semibold))
+                    Text(String(localized: "Réessayer \(failed)")).font(Theme.body(13, .semibold))
+                }
+                .foregroundStyle(palette.bright)
+                .frame(maxWidth: .infinity)
+                .frame(height: 40)
+                .background(Capsule().fill(palette.bright.opacity(0.14)))
+                .overlay(Capsule().strokeBorder(palette.bright.opacity(0.5)))
+            }
+            .buttonStyle(.plain)
+        } else if send.index < send.files.count {
+            let file = send.files[send.index]
+            let fraction = uploads.running(UploadStore.key(file: file, kind: .export)).first?.state.fraction ?? 0
+            HStack(spacing: 8) {
+                ProgressView(value: fraction).tint(palette.bright)
+                Text("\(send.index + 1)/\(send.files.count) \(file.lastPathComponent) — \(Int((fraction * 100).rounded())) %")
+                    .font(Theme.body(11, .semibold))
+                    .foregroundStyle(palette.bright)
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+            }
+            .padding(.top, 2)
+        } else {
+            Text(String(localized: "\(send.files.count) fichiers envoyés dans le même dossier."))
+                .font(Theme.body(12, .medium))
+                .foregroundStyle(Theme.ok)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    /// One tvOS slim bundle send: its files in order, how far it got, where they go, and the file that failed, if any.
+    private struct BundleSend {
+        var files: [URL]
+        var index: Int
+        var targetId: String
+        var webdavFolder: String?
+        var failed: String?
+    }
+
     private func badge(_ text: String, tint: Color) -> some View {
         Text(text)
             .font(Theme.display(10, .bold))
@@ -655,6 +767,11 @@ struct ExportSheet: View {
                     Text("À importer dans l'app exportée (Fichiers › Sur mon \(DeviceCompat.deviceWord) › iBuilderNX › Exports › \(folder.lastPathComponent)) : AirDrop ou « Partager » vers l'app, ou ses boutons d'import.")
                         .font(.hyper(11)).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
                 }
+                if bundleFiles != nil, let folder = export.resultFolder {
+                    InfoRow(label: "RomFS.img", value: "Exports/\(folder.lastPathComponent)/RomFS.img", mono: true)
+                    Text("« Enregistrer » et « Envoyer » emportent l'IPA et RomFS.img ensemble, dans le même dossier.")
+                        .font(.hyper(11)).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
+                }
                 if export.resultOmittedRomfs, let romfsURL = export.resultRomfs, FileManager.default.fileExists(atPath: romfsURL.path) {
                     companionSaveButton(romfsURL, title: "Enregistrer RomFS.img", icon: "externaldrive.badge.plus", tint: palette.bright)
                 }
@@ -667,8 +784,9 @@ struct ExportSheet: View {
                         .foregroundStyle(fileSaveFeedback.ok ? Theme.ok : Theme.error)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                let runningUploads = uploads.running(UploadStore.key(file: url, kind: .export))
-                if let job = runningUploads.first {
+                if let bundle = bundleSend {
+                    bundleStatus(bundle, palette: palette)
+                } else if let job = uploads.running(UploadStore.key(file: url, kind: .export)).first {
                     HStack(spacing: 8) {
                         ProgressView(value: job.state.fraction).tint(palette.bright)
                         Text("\(Int((job.state.fraction * 100).rounded())) %")
@@ -726,16 +844,22 @@ struct ExportSheet: View {
                     export.cancel()
                 }
             } else if let url = export.result {
-                let isUploading = uploads.isRunning(file: url, kind: .export)
+                let isUploading = uploads.isRunning(file: url, kind: .export) || bundleSending
                 HStack(spacing: 8) {
                     Button {
-                        ExportDocumentPresenter.shared.present(url: url) { ok, msg in
-                            if let msg { fileSaveFeedback = (msg, ok) }
+                        if let files = bundleFiles {
+                            ExportDocumentPresenter.shared.present(urls: files) { ok, msg in
+                                if let msg { fileSaveFeedback = (msg, ok) }
+                            }
+                        } else {
+                            ExportDocumentPresenter.shared.present(url: url) { ok, msg in
+                                if let msg { fileSaveFeedback = (msg, ok) }
+                            }
                         }
                     } label: {
                         HStack(spacing: 6) {
                             Image(systemName: "folder.badge.plus").font(.system(size: 13, weight: .semibold))
-                            Text("Enregistrer").font(Theme.body(13, .semibold)).lineLimit(1).minimumScaleFactor(0.75)
+                            Text(storeLabel).font(Theme.body(13, .semibold)).lineLimit(1).minimumScaleFactor(0.75)
                         }
                         .foregroundStyle(palette.onAccent)
                         .frame(maxWidth: .infinity)
@@ -747,11 +871,12 @@ struct ExportSheet: View {
                     if uploads.targets.count == 1, let target = uploads.targets.first {
                         Button {
                             if target.kind == .webdav { webdavPick = target }
+                            else if let files = bundleFiles { sendBundle(files, to: target.id) }
                             else { uploads.upload(file: url, kind: .export, title: url.lastPathComponent, to: target.id) }
                         } label: {
                             HStack(spacing: 6) {
                                 Image(systemName: "icloud.and.arrow.up").font(.system(size: 13, weight: .semibold))
-                                Text("Envoyer").font(Theme.body(13, .semibold)).lineLimit(1).minimumScaleFactor(0.75)
+                                Text(sendLabel).font(Theme.body(13, .semibold)).lineLimit(1).minimumScaleFactor(0.75)
                             }
                             .foregroundStyle(Theme.text)
                             .frame(maxWidth: .infinity)
@@ -767,13 +892,14 @@ struct ExportSheet: View {
                             ForEach(uploads.targets) { target in
                                 Button(target.name) {
                                     if target.kind == .webdav { webdavPick = target }
+                                    else if let files = bundleFiles { sendBundle(files, to: target.id) }
                                     else { uploads.upload(file: url, kind: .export, title: url.lastPathComponent, to: target.id) }
                                 }
                             }
                         } label: {
                             HStack(spacing: 6) {
                                 Image(systemName: "icloud.and.arrow.up").font(.system(size: 13, weight: .semibold))
-                                Text("Envoyer").font(Theme.body(13, .semibold)).lineLimit(1).minimumScaleFactor(0.75)
+                                Text(sendLabel).font(Theme.body(13, .semibold)).lineLimit(1).minimumScaleFactor(0.75)
                             }
                             .foregroundStyle(Theme.text)
                             .frame(maxWidth: .infinity)
@@ -845,6 +971,7 @@ struct ExportSheet: View {
 
     private func go() {
         fileSaveFeedback = nil
+        bundleSend = nil
         export.start(
             game: game,
             signing: signing,
@@ -956,9 +1083,19 @@ private struct FlowLayout: Layout {
 private final class ExportDocumentPresenter: NSObject, UIDocumentPickerDelegate, UIAdaptivePresentationControllerDelegate {
     static let shared = ExportDocumentPresenter()
     private var completion: ((Bool, String?) -> Void)?
+    private var savedMessage = ""
     private weak var presented: UIDocumentPickerViewController?
 
     func present(url: URL, completion: @escaping (Bool, String?) -> Void) {
+        present(urls: [url], savedMessage: String(localized: "Fichier enregistré dans Fichiers."), completion: completion)
+    }
+
+    /// Several files (a tvOS slim export's IPA + RomFS.img) into the one folder the user picks.
+    func present(urls: [URL], completion: @escaping (Bool, String?) -> Void) {
+        present(urls: urls, savedMessage: String(localized: "Fichiers enregistrés dans Fichiers."), completion: completion)
+    }
+
+    private func present(urls: [URL], savedMessage: String, completion: @escaping (Bool, String?) -> Void) {
         if let p = presented, p.presentingViewController == nil {
             self.completion = nil
             self.presented = nil
@@ -968,10 +1105,11 @@ private final class ExportDocumentPresenter: NSObject, UIDocumentPickerDelegate,
             completion(false, String(localized: "Impossible d'ouvrir le sélecteur Fichiers."))
             return
         }
-        let picker = UIDocumentPickerViewController(forExporting: [url], asCopy: true)
+        let picker = UIDocumentPickerViewController(forExporting: urls, asCopy: true)
         picker.delegate = self
         picker.presentationController?.delegate = self
         self.completion = completion
+        self.savedMessage = savedMessage
         self.presented = picker
         host.present(picker, animated: true)
     }
@@ -980,7 +1118,7 @@ private final class ExportDocumentPresenter: NSObject, UIDocumentPickerDelegate,
         let cb = completion
         completion = nil
         presented = nil
-        cb?(true, String(localized: "Fichier enregistré dans Fichiers."))
+        cb?(true, savedMessage)
     }
 
     func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {

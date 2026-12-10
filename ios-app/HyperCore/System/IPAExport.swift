@@ -123,6 +123,9 @@ final class IPAExport: ObservableObject {
     @Published private(set) var resultSize: Int64 = 0
     @Published private(set) var resultNotes: [String] = []
     @Published private(set) var resultOmittedRomfs = false
+    /// The export targets Apple TV (« Pour Apple TV »): with `resultOmittedRomfs`, the store/send actions of the export
+    /// sheet carry the RomFS.img (and the shader pack, when left out too) along with the IPA, into the same folder.
+    @Published private(set) var resultTargetTvOS = false
     /// The RomFS.img the exported app asks for (« Sans RomFS.img »), in the game's export folder (`companionDir`).
     @Published private(set) var resultRomfs: URL?
     /// The `<id>.shaders.tar` the exported app asks for (« Sans les shaders »), in the game's export folder.
@@ -385,6 +388,7 @@ final class IPAExport: ObservableObject {
         result = nil
         resultNotes = []
         resultOmittedRomfs = false
+        resultTargetTvOS = targetTvOS
         resultRomfs = nil
         resultShaderPack = nil
         resultFolder = nil

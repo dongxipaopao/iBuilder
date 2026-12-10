@@ -2278,3 +2278,12 @@
 "Depuis un serveur WebDAV" = "Desde un servidor WebDAV";
 "Chemin du fichier (ex. /dav/Jeux/RomFS.img)" = "Ruta del archivo (ej. /dav/Juegos/RomFS.img)";
 "Cet export allégé n'inclut pas RomFS.img. Envoie-le depuis ton téléphone (code QR) ou télécharge-le depuis ton serveur WebDAV." = "Esta exportación reducida no incluye RomFS.img. Envíalo desde tu teléfono (código QR) o descárgalo desde tu servidor WebDAV.";
+"Enregistrer IPA + RomFS.img" = "Guardar IPA + RomFS.img";
+"Enregistrer IPA + RomFS.img + shaders" = "Guardar IPA + RomFS.img + shaders";
+"Envoyer IPA + RomFS.img" = "Enviar IPA + RomFS.img";
+"Envoyer IPA + RomFS.img + shaders" = "Enviar IPA + RomFS.img + shaders";
+"Envoi interrompu : %@ n'est pas parti. Les fichiers déjà envoyés restent en place." = "Envío interrumpido: %@ no se envió. Los archivos ya enviados se quedan donde están.";
+"Réessayer %@" = "Reintentar %@";
+"%lld fichiers envoyés dans le même dossier." = "%lld archivos enviados a la misma carpeta.";
+"« Enregistrer » et « Envoyer » emportent l'IPA et RomFS.img ensemble, dans le même dossier." = "«Guardar» y «Enviar» llevan el IPA y RomFS.img juntos, a la misma carpeta.";
+"Fichiers enregistrés dans Fichiers." = "Archivos guardados en Archivos.";
