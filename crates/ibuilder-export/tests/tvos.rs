@@ -354,6 +354,212 @@ fn retarget_weakening_alone_counts_as_a_change() {
     assert_eq!(retarget("retarget-weak-none", &orig), (false, orig.clone()));
 }
 
+/// A `linkedit_data_command` (`LC_DYLD_CHAINED_FIXUPS` and kin).
+fn linkedit_data(cmd: u32, dataoff: u32, datasize: u32) -> Vec<u8> {
+    let mut c = Vec::new();
+    for x in [cmd, 16, dataoff, datasize] {
+        p32(&mut c, x);
+    }
+    c
+}
+
+#[test]
+fn retarget_weakens_system_imports_in_chained_fixups_and_symtab() {
+    // two libraries: Foundation (system, ordinal 1) and a bundled OpenSSL (ordinal 2)
+    let mut cmds = build_version(2);
+    cmds.extend_from_slice(&load_dylib(
+        LC_LOAD_DYLIB,
+        "/System/Library/Frameworks/Foundation.framework/Foundation",
+    ));
+    cmds.extend_from_slice(&load_dylib(
+        LC_LOAD_DYLIB,
+        "@rpath/OpenSSL.framework/OpenSSL",
+    ));
+    // the chained-fixups blob and the symbol table sit right after the load commands; their
+    // offsets are patched in once the command size is known
+    let chained_at = 32 + cmds.len() + 16 + 24; // + the two commands appended below
+    let imports: [u32; 4] = [
+        1,         // Foundation, strong: must weaken
+        2,         // bundled, strong: must stay
+        253,       // weak lookup: already weak, untouched
+        1 | 0x100, // Foundation, already weak: untouched
+    ];
+    let mut blob = Vec::new();
+    for x in [0, 32, 28, 28 + 16, 4, 1, 0] {
+        p32(&mut blob, x); // header: imports at +28, four of them, format 1
+    }
+    for x in imports {
+        p32(&mut blob, x);
+    }
+    let symtab_at = chained_at + blob.len();
+    let nlist = |n_type: u8, n_desc: u16, n_value: u64| {
+        let mut e = Vec::new();
+        p32(&mut e, 1);
+        e.push(n_type);
+        e.push(0);
+        e.extend_from_slice(&n_desc.to_le_bytes());
+        e.extend_from_slice(&n_value.to_le_bytes());
+        e
+    };
+    let mut table = Vec::new();
+    table.extend_from_slice(&nlist(0x01, 0x0100, 0)); // undef extern, Foundation: must weaken
+    table.extend_from_slice(&nlist(0x01, 0x0200, 0)); // undef extern, bundled: must stay
+    table.extend_from_slice(&nlist(0x01, 0x0140, 0)); // already N_WEAK_REF: untouched
+    table.extend_from_slice(&nlist(0x01, 0x0100, 8)); // common symbol: a definition, untouched
+    table.extend_from_slice(&nlist(0x0F, 0x0100, 0)); // defined extern: untouched
+    cmds.extend_from_slice(&linkedit_data(
+        0x8000_0034,
+        chained_at as u32,
+        blob.len() as u32,
+    ));
+    let mut symtab_cmd = Vec::new();
+    for x in [0x2, 24, symtab_at as u32, 5, 0, 0] {
+        p32(&mut symtab_cmd, x);
+    }
+    cmds.extend_from_slice(&symtab_cmd);
+    let mut orig = thin_macho(&cmds, 5);
+    orig.extend_from_slice(&blob);
+    orig.extend_from_slice(&table);
+    let (changed, after) = retarget("retarget-weak-imports", &orig);
+    assert!(changed);
+    assert_eq!(platform_of(&after), Some(3));
+    let import_words: Vec<u32> = (0..4)
+        .map(|i| {
+            u32::from_le_bytes(
+                after[chained_at + 28 + 4 * i..chained_at + 32 + 4 * i]
+                    .try_into()
+                    .unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(import_words, vec![1 | 0x100, 2, 253, 1 | 0x100]);
+    let descs: Vec<u16> = (0..5)
+        .map(|i| {
+            u16::from_le_bytes(
+                after[symtab_at + 16 * i + 6..symtab_at + 16 * i + 8]
+                    .try_into()
+                    .unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(descs, vec![0x0140, 0x0200, 0x0140, 0x0100, 0x0100]);
+    // idempotent: a second pass changes nothing
+    assert_eq!(retarget("retarget-weak-imports-2", &after), (false, after));
+}
+
+#[test]
+fn retarget_weakens_system_imports_in_bind_opcodes() {
+    let mut cmds = build_version(2);
+    cmds.extend_from_slice(&load_dylib(LC_LOAD_DYLIB, "/usr/lib/libSystem.B.dylib"));
+    cmds.extend_from_slice(&load_dylib(
+        LC_LOAD_DYLIB,
+        "@rpath/OpenSSL.framework/OpenSSL",
+    ));
+    // bind stream: a system symbol, a bundled symbol, then a weak-lookup symbol
+    let bind: &[u8] = &[
+        0x11, // SET_DYLIB_ORDINAL_IMM 1 (system)
+        0x40, b'_', b'a', 0, // SET_SYMBOL_TRAILING_FLAGS_IMM 0, "_a": must weaken
+        0x51, 0x70, 0x00, 0x90, // type, segment+offset, DO_BIND
+        0x12, // SET_DYLIB_ORDINAL_IMM 2 (bundled)
+        0x40, b'_', b'b', 0, // "_b": must stay
+        0x51, 0x70, 0x08, 0x90, //
+        0x3D, // SET_DYLIB_SPECIAL_IMM -3 (weak lookup)
+        0x40, b'_', b'c', 0, // "_c": already weak by lookup, untouched
+        0x51, 0x70, 0x10, 0x90, //
+        0x00, // DONE
+    ];
+    // lazy stream: ordinal set by ULEB, flags already carrying a non-weak bit that must survive
+    let lazy: &[u8] = &[
+        0x20, 0x01, // SET_DYLIB_ORDINAL_ULEB 1 (system)
+        0x48, b'_', b'd', 0, // SET_SYMBOL_TRAILING_FLAGS_IMM 8, "_d": must gain the weak bit
+        0x70, 0x00, 0x90, 0x00,
+    ];
+    let info_at = 32 + cmds.len() + 48;
+    let mut info = Vec::new();
+    for x in [
+        0x8000_0022,
+        48,
+        0,
+        0, // rebase
+        info_at as u32,
+        bind.len() as u32, // bind
+        0,
+        0, // weak bind
+        (info_at + bind.len()) as u32,
+        lazy.len() as u32, // lazy bind
+        0,
+        0, // export
+    ] {
+        p32(&mut info, x);
+    }
+    cmds.extend_from_slice(&info);
+    let mut orig = thin_macho(&cmds, 4);
+    orig.extend_from_slice(bind);
+    orig.extend_from_slice(lazy);
+    let (changed, after) = retarget("retarget-weak-bind", &orig);
+    assert!(changed);
+    let mut want = orig.clone();
+    want[40..44].copy_from_slice(&3u32.to_le_bytes()); // platform
+    want[info_at + 1] = 0x41; // "_a" gains BIND_SYMBOL_FLAGS_WEAK_IMPORT
+    want[info_at + bind.len() + 2] = 0x49; // "_d" gains it, keeping its other flag bit
+    assert_eq!(after, want);
+}
+
+#[test]
+fn retarget_leaves_malformed_import_regions_alone() {
+    // a chained-fixups header claiming an unknown imports format, a symbol table running past
+    // the end of the file, and a bind stream that does not parse: none of them may fail or
+    // corrupt the retarget, and the platform still moves
+    let mut cmds = build_version(2);
+    cmds.extend_from_slice(&load_dylib(
+        LC_LOAD_DYLIB,
+        "/System/Library/Frameworks/Foundation.framework/Foundation",
+    ));
+    let blob_at = 32 + cmds.len() + 16 + 24 + 48;
+    let mut blob = Vec::new();
+    for x in [0, 32, 28, 32, 1, 2, 0] {
+        p32(&mut blob, x); // imports_format 2: not ours to patch
+    }
+    p32(&mut blob, 1);
+    cmds.extend_from_slice(&linkedit_data(
+        0x8000_0034,
+        blob_at as u32,
+        blob.len() as u32,
+    ));
+    let mut symtab_cmd = Vec::new();
+    for x in [0x2, 24, blob_at as u32, 0xFFFF_FFFF, 0, 0] {
+        p32(&mut symtab_cmd, x);
+    }
+    cmds.extend_from_slice(&symtab_cmd);
+    let bind: &[u8] = &[0x11, 0x40, b'_', b'x']; // symbol name never NUL-terminated
+    let mut info = Vec::new();
+    for x in [
+        0x8000_0022,
+        48,
+        0,
+        0,
+        (blob_at + blob.len()) as u32,
+        bind.len() as u32,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+    ] {
+        p32(&mut info, x);
+    }
+    cmds.extend_from_slice(&info);
+    let mut orig = thin_macho(&cmds, 5);
+    orig.extend_from_slice(&blob);
+    orig.extend_from_slice(bind);
+    let (changed, after) = retarget("retarget-weak-malformed", &orig);
+    assert!(changed); // the platform rewrite alone
+    let mut want = orig.clone();
+    want[40..44].copy_from_slice(&3u32.to_le_bytes());
+    assert_eq!(after, want);
+}
+
 /// The platform a thin Mach-O's `LC_BUILD_VERSION` declares, if it carries one.
 fn platform_of(bytes: &[u8]) -> Option<u32> {
     if bytes.len() < 32 || u32::from_le_bytes(bytes[0..4].try_into().unwrap()) != 0xFEED_FACF {
