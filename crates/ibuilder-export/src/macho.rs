@@ -1,6 +1,6 @@
 //! What the exporter needs to know about a Mach-O file: is it one it must sign, and which entitlements does its
 //! current signature carry.
-use std::fs::File;
+use std::fs::{self, File};
 use std::io::{self, Read};
 use std::os::unix::fs::FileExt;
 use std::path::Path;
@@ -69,6 +69,79 @@ pub fn arm64_slice(path: &Path) -> Option<(u64, u64)> {
         }
     }
     None
+}
+
+/// Retargets a staged thin 64-bit Mach-O copy to the tvOS platform, in place: the `platform` of its
+/// `LC_BUILD_VERSION` goes from iOS (2) to tvOS (3); a binary that only carries the legacy
+/// `LC_VERSION_MIN_IPHONEOS` gets that command renamed to `LC_VERSION_MIN_TVOS` (same 16 bytes, so the
+/// rewrite is in place too). The minimum-OS value is left alone (an iOS 17.0 reads as tvOS 17.0, which
+/// every supported Apple TV runs past). Returns whether any byte changed. Anything that is not a
+/// well-formed thin 64-bit Mach-O — or whose load commands do not parse — is left untouched: the
+/// exporter only stages thin arm64 images, and a malformed one fails at signing, not here.
+pub fn retarget_tvos(path: &Path) -> io::Result<bool> {
+    const LC_BUILD_VERSION: u32 = 0x32;
+    const LC_VERSION_MIN_IPHONEOS: u32 = 0x25;
+    const LC_VERSION_MIN_TVOS: u32 = 0x2F;
+    const PLATFORM_IOS: u32 = 2;
+    const PLATFORM_TVOS: u32 = 3;
+    let f = fs::OpenOptions::new().read(true).write(true).open(path)?;
+    let len = f.metadata()?.len();
+    let mut h = [0u8; 32];
+    if len < 32 || f.read_exact_at(&mut h, 0).is_err() {
+        return Ok(false);
+    }
+    if u32::from_le_bytes(h[0..4].try_into().unwrap()) != 0xFEED_FACF {
+        return Ok(false);
+    }
+    let ncmds = u32::from_le_bytes(h[16..20].try_into().unwrap()) as usize;
+    let sizeofcmds = u32::from_le_bytes(h[20..24].try_into().unwrap()) as usize;
+    if sizeofcmds == 0 || sizeofcmds > 8 << 20 || 32 + sizeofcmds as u64 > len {
+        return Ok(false);
+    }
+    let mut cmds = vec![0u8; sizeofcmds];
+    f.read_exact_at(&mut cmds, 32)?;
+    let word = |b: &[u8], off: usize| -> Option<u32> {
+        b.get(off..off + 4)
+            .map(|s| u32::from_le_bytes(s.try_into().unwrap()))
+    };
+    let mut changed = false;
+    let mut has_build_version = false;
+    let mut min_iphoneos: Option<usize> = None;
+    let mut off = 0usize;
+    for _ in 0..ncmds {
+        let (Some(cmd), Some(size)) = (word(&cmds, off), word(&cmds, off + 4)) else {
+            return Ok(false);
+        };
+        let size = size as usize;
+        if size < 8 || off + size > sizeofcmds {
+            return Ok(false);
+        }
+        match cmd {
+            LC_BUILD_VERSION if size >= 24 => {
+                has_build_version = true;
+                if word(&cmds, off + 8) == Some(PLATFORM_IOS) {
+                    cmds[off + 8..off + 12].copy_from_slice(&PLATFORM_TVOS.to_le_bytes());
+                    changed = true;
+                }
+            }
+            LC_VERSION_MIN_IPHONEOS if size >= 16 && min_iphoneos.is_none() => {
+                min_iphoneos = Some(off);
+            }
+            _ => {}
+        }
+        off += size;
+    }
+    if off != sizeofcmds {
+        return Ok(false);
+    }
+    if !has_build_version && let Some(at) = min_iphoneos {
+        cmds[at..at + 4].copy_from_slice(&LC_VERSION_MIN_TVOS.to_le_bytes());
+        changed = true;
+    }
+    if changed {
+        f.write_all_at(&cmds, 32)?;
+    }
+    Ok(changed)
 }
 
 /// The XML entitlements of the signature a thin Mach-O carries now (`None`: unsigned, or no entitlements blob).

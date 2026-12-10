@@ -126,6 +126,260 @@ fn tvos_export_claims_the_tv_platform() {
     );
 }
 
+// ---- the Mach-O platform retarget (installd reads the binary, not the plist) --------------------------------
+
+use ibuilder_export::macho::retarget_tvos;
+
+const MINOS_17: u32 = 0x0011_0000;
+
+fn p32(v: &mut Vec<u8>, x: u32) {
+    v.extend_from_slice(&x.to_le_bytes());
+}
+
+/// A minimal thin arm64 Mach-O: the header and exactly the given load-command bytes.
+fn thin_macho(cmds: &[u8], ncmds: u32) -> Vec<u8> {
+    let mut f = Vec::new();
+    p32(&mut f, 0xFEED_FACF);
+    p32(&mut f, 0x0100_000C);
+    p32(&mut f, 0);
+    p32(&mut f, 2);
+    p32(&mut f, ncmds);
+    p32(&mut f, cmds.len() as u32);
+    p32(&mut f, 0);
+    p32(&mut f, 0);
+    f.extend_from_slice(cmds);
+    f
+}
+
+fn build_version(platform: u32) -> Vec<u8> {
+    let mut c = Vec::new();
+    for x in [0x32, 24, platform, MINOS_17, MINOS_17, 0] {
+        p32(&mut c, x);
+    }
+    c
+}
+
+fn min_version(cmd: u32) -> Vec<u8> {
+    let mut c = Vec::new();
+    for x in [cmd, 16, MINOS_17, MINOS_17] {
+        p32(&mut c, x);
+    }
+    c
+}
+
+fn retarget(name: &str, bytes: &[u8]) -> (bool, Vec<u8>) {
+    let dir = tmp(name);
+    let path = dir.join("bin");
+    write(&path, bytes);
+    let changed = retarget_tvos(&path).unwrap();
+    (changed, std::fs::read(&path).unwrap())
+}
+
+#[test]
+fn retarget_rewrites_build_version_platform() {
+    let orig = thin_macho(&build_version(2), 1);
+    let (changed, after) = retarget("retarget-bv", &orig);
+    assert!(changed);
+    // only the platform word (header 32 + cmd/cmdsize 8) moved; minos and everything else is intact
+    let mut expect = orig.clone();
+    expect[40..44].copy_from_slice(&3u32.to_le_bytes());
+    assert_eq!(after, expect);
+}
+
+#[test]
+fn retarget_converts_a_lone_min_iphoneos() {
+    let orig = thin_macho(&min_version(0x25), 1);
+    let (changed, after) = retarget("retarget-min", &orig);
+    assert!(changed);
+    let mut expect = orig.clone();
+    expect[32..36].copy_from_slice(&0x2Fu32.to_le_bytes());
+    assert_eq!(after, expect);
+}
+
+#[test]
+fn retarget_prefers_build_version_over_min_version() {
+    let mut cmds = build_version(2);
+    cmds.extend_from_slice(&min_version(0x25));
+    let orig = thin_macho(&cmds, 2);
+    let (changed, after) = retarget("retarget-both", &orig);
+    assert!(changed);
+    // platform rewritten; the legacy command keeps its name when a build version exists
+    let mut expect = orig.clone();
+    expect[40..44].copy_from_slice(&3u32.to_le_bytes());
+    assert_eq!(after, expect);
+}
+
+#[test]
+fn retarget_leaves_everything_else_alone() {
+    // already tvOS
+    let orig = thin_macho(&build_version(3), 1);
+    assert_eq!(retarget("retarget-already", &orig), (false, orig.clone()));
+    // another platform entirely (macOS): not ours to rewrite
+    let orig = thin_macho(&build_version(1), 1);
+    assert_eq!(retarget("retarget-macos", &orig), (false, orig.clone()));
+    // no platform command at all
+    let mut uuid = Vec::new();
+    for x in [0x1B, 24, 1, 2, 3, 4] {
+        p32(&mut uuid, x);
+    }
+    let orig = thin_macho(&uuid, 1);
+    assert_eq!(retarget("retarget-none", &orig), (false, orig.clone()));
+    // not a Mach-O, and a truncated header: no panic, no change
+    let orig = b"this is not a mach-o at all".to_vec();
+    assert_eq!(retarget("retarget-junk", &orig), (false, orig.clone()));
+    let orig = vec![0xCF, 0xFA];
+    assert_eq!(retarget("retarget-short", &orig), (false, orig.clone()));
+}
+
+/// The platform a thin Mach-O's `LC_BUILD_VERSION` declares, if it carries one.
+fn platform_of(bytes: &[u8]) -> Option<u32> {
+    if bytes.len() < 32 || u32::from_le_bytes(bytes[0..4].try_into().unwrap()) != 0xFEED_FACF {
+        return None;
+    }
+    let ncmds = u32::from_le_bytes(bytes[16..20].try_into().unwrap()) as usize;
+    let mut off = 32usize;
+    for _ in 0..ncmds {
+        let cmd = u32::from_le_bytes(bytes[off..off + 4].try_into().unwrap());
+        let size = u32::from_le_bytes(bytes[off + 4..off + 8].try_into().unwrap()) as usize;
+        if cmd == 0x32 {
+            return Some(u32::from_le_bytes(
+                bytes[off + 8..off + 12].try_into().unwrap(),
+            ));
+        }
+        off += size;
+    }
+    None
+}
+
+/// `common::macho` plus an `LC_BUILD_VERSION` for `platform`, in the layout the signer accepts: the
+/// binaries as Xcode actually builds them, platform word included.
+fn macho_bv(filetype: u32, id: Option<&str>, seed: u8, platform: u32) -> Vec<u8> {
+    fn p64(v: &mut Vec<u8>, x: u64) {
+        v.extend_from_slice(&x.to_le_bytes());
+    }
+    fn name16(s: &str) -> [u8; 16] {
+        let mut b = [0u8; 16];
+        b[..s.len()].copy_from_slice(s.as_bytes());
+        b
+    }
+    let sect_off = 0x2000u32;
+    let mut cmds: Vec<u8> = Vec::new();
+    let mut ncmds = 0;
+    for x in [0x32, 24, platform, MINOS_17, MINOS_17, 0] {
+        p32(&mut cmds, x);
+    }
+    ncmds += 1;
+    p32(&mut cmds, 0x19);
+    p32(&mut cmds, 72 + 80);
+    cmds.extend_from_slice(&name16("__TEXT"));
+    for x in [0u64, 0x4000, 0, 0x2000] {
+        p64(&mut cmds, x);
+    }
+    p32(&mut cmds, 5);
+    p32(&mut cmds, 5);
+    p32(&mut cmds, 1);
+    p32(&mut cmds, 0);
+    cmds.extend_from_slice(&name16("__text"));
+    cmds.extend_from_slice(&name16("__TEXT"));
+    p64(&mut cmds, 0x1000);
+    p64(&mut cmds, 0x10);
+    p32(&mut cmds, sect_off);
+    for _ in 0..7 {
+        p32(&mut cmds, 0);
+    }
+    ncmds += 1;
+    p32(&mut cmds, 0x19);
+    p32(&mut cmds, 72);
+    cmds.extend_from_slice(&name16("__LINKEDIT"));
+    for x in [0x4000u64, 0x4000, 0x2000, 0x100] {
+        p64(&mut cmds, x);
+    }
+    for _ in 0..4 {
+        p32(&mut cmds, 0);
+    }
+    ncmds += 1;
+    if let Some(id) = id {
+        let mut n = id.as_bytes().to_vec();
+        n.push(0);
+        while n.len() % 8 != 0 {
+            n.push(0);
+        }
+        p32(&mut cmds, 0xD);
+        p32(&mut cmds, 24 + n.len() as u32);
+        p32(&mut cmds, 24);
+        p32(&mut cmds, 0);
+        p32(&mut cmds, 0x10000);
+        p32(&mut cmds, 0x10000);
+        cmds.extend_from_slice(&n);
+        ncmds += 1;
+    }
+    let mut f = Vec::new();
+    p32(&mut f, 0xFEED_FACF);
+    p32(&mut f, 0x0100_000C);
+    p32(&mut f, 0);
+    p32(&mut f, filetype);
+    p32(&mut f, ncmds);
+    p32(&mut f, cmds.len() as u32);
+    p32(&mut f, 0x0010_0085);
+    p32(&mut f, 0);
+    f.extend_from_slice(&cmds);
+    f.resize(0x4100, 0);
+    for (i, b) in f.iter_mut().enumerate().skip(sect_off as usize) {
+        *b = (i * 7 + seed as usize) as u8;
+    }
+    f
+}
+
+/// The shell fixture, with every binary rebuilt the way Xcode builds it: iOS platform in the Mach-O.
+fn platform_fixture(name: &str) -> Fixture {
+    let f = fixture(name, "sparse");
+    write(f.app.join("Info.plist"), HOST_INFO);
+    write(f.app.join("HyperCore"), macho_bv(2, None, 1, 2));
+    set_mode(f.app.join("HyperCore"), 0o755);
+    write(
+        f.app.join("host-prebuilt.dylib"),
+        macho_bv(6, Some("host-prebuilt.dylib"), 2, 2),
+    );
+    write(
+        f.app.join("Frameworks/OpenSSL.framework/OpenSSL"),
+        macho_bv(6, Some("@rpath/OpenSSL.framework/OpenSSL"), 3, 2),
+    );
+    write(
+        f.docs.join("DmGameProbe.framework/DmGameProbe"),
+        macho_bv(6, Some("DmGameProbe"), 9, 2),
+    );
+    f
+}
+
+const BINARIES: [&str; 4] = [
+    "HyperCore",
+    "host-prebuilt.dylib",
+    "Frameworks/OpenSSL.framework/OpenSSL",
+    "Frameworks/DmGameProbe.framework/DmGameProbe",
+];
+
+#[test]
+fn tvos_export_retargets_every_binary() {
+    let f = platform_fixture("tvos-macho");
+    let rep = export(&request(&f, true), &Signing::Adhoc, &mut |_| {}, &|| false).unwrap();
+    let z = Zip::open(&rep.ipa);
+    for name in BINARIES {
+        let bytes = z.read(&format!("{APP}{name}"));
+        assert_eq!(platform_of(&bytes), Some(3), "{name} still claims iOS");
+    }
+}
+
+#[test]
+fn ios_export_keeps_the_ios_platform() {
+    let f = platform_fixture("tvos-macho-ios");
+    let rep = export(&request(&f, false), &Signing::Adhoc, &mut |_| {}, &|| false).unwrap();
+    let z = Zip::open(&rep.ipa);
+    for name in BINARIES {
+        let bytes = z.read(&format!("{APP}{name}"));
+        assert_eq!(platform_of(&bytes), Some(2), "{name} was retargeted");
+    }
+}
+
 #[test]
 fn default_export_stays_ios() {
     let f = fixture("tvos-default", "sparse");

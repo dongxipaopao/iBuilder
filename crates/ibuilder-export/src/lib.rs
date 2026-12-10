@@ -273,6 +273,8 @@ pub struct Plan {
     info_plist: Vec<u8>,
     entitlements: Vec<u8>,
     main_exe: String,
+    /// The package targets Apple TV: every staged Mach-O is retargeted to the tvOS platform before signing.
+    target_tvos: bool,
 }
 
 impl Plan {
@@ -1314,6 +1316,7 @@ pub fn plan(req: &Request<'_>) -> Result<Plan> {
         info_plist: info,
         entitlements,
         main_exe,
+        target_tvos: req.target_tvos,
     })
 }
 
@@ -1409,6 +1412,12 @@ fn sign_all(
                 let mut out = File::create(&dst).map_err(io_err(what.clone()))?;
                 io::copy(&mut src.take(*len), &mut out).map_err(io_err(what))?;
             }
+        }
+        // a tvOS package: the binaries themselves must claim the TV platform (installd and the TV
+        // installers read the Mach-O, not the plist) — retarget the staged copy, before anything signs it
+        if plan.target_tvos {
+            macho::retarget_tvos(&dst)
+                .map_err(io_err(format!("retouche tvOS de {}", orig.display())))?;
         }
         staged.push((i, dst, dir));
     }
