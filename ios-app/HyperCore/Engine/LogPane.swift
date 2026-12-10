@@ -51,6 +51,7 @@ struct LogPane: View {
             HStack {
                 title.font(.hyper(13, .semibold)).foregroundStyle(Theme.text)
                 Spacer()
+                if !DeviceCompat.isTV {
                 Button {
                     UIPasteboard.general.string = LogRedactor.redact(tail(text))   // what is pasted elsewhere is scrubbed, as a shared zip is
                     copied = true
@@ -72,6 +73,7 @@ struct LogPane: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(Text("Partager"))
+                }
                 }
             }
 

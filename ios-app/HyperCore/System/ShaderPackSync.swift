@@ -75,7 +75,10 @@ enum ShaderPackSync {
     }
 
     private static func freeBytes() -> Int64? {
-        (try? Engine.documents.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]))?.volumeAvailableCapacityForImportantUsage
+        // `volumeAvailableCapacityForImportantUsage` is iOS-only; on tvOS the weak import
+        // binds to zero and calling it crashes. Unknown free space is already tolerated.
+        if DeviceCompat.isTV { return nil }
+        return (try? Engine.documents.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]))?.volumeAvailableCapacityForImportantUsage
     }
 
     /// `ibuilder_shader_pack_state`: `ready` when the key's library and map are there (and no tar waits).

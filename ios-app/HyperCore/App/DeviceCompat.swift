@@ -36,6 +36,13 @@ enum DeviceCompat {
     static var deviceWord: String { UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "iPhone" }
     /// The SF Symbol of this device (`iphone` / `ipad`), beside `deviceWord`.
     static var deviceSymbol: String { UIDevice.current.userInterfaceIdiom == .pad ? "ipad" : "iphone" }
+    /// Running on an Apple TV (an exported tvOS player): iOS-only APIs (the Files picker, the
+    /// pasteboard, share sheets, Photos, haptics, `volumeAvailableCapacityForImportantUsage`)
+    /// do not exist there. The tvOS export weak-imports them so the image loads, but a weak
+    /// import binds to zero: actually CALLING one jumps to address 0 and the app vanishes to
+    /// the home screen with no error. Every call site reachable in a tvOS player must check
+    /// this first and take a tv-safe path instead.
+    static var isTV: Bool { UIDevice.current.userInterfaceIdiom == .tv }
 
     static let report: Report = {
         let v = ProcessInfo.processInfo.operatingSystemVersion
