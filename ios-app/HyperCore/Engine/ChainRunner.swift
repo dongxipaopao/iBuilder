@@ -883,6 +883,21 @@ final class ChainRunner: ObservableObject {
         // The interrupted-run marker: a game killed while it plays (Jetsam, the watchdog) is read at the next launch (`RunJournal.previousRun`);
         // without it that launch saw no run at all, and the flag doctor's test boot and the engine host on trial had no verdict.
         RunJournal.begin(game: lastRunGameID, bootOnly: true)
+        // tvOS memory: the guest pool + host margin cannot fit the ~2 GB per-app footprint
+        // cap anonymously — the host must back guest memory with sparse files (its
+        // DM_GUEST_FILE path), or jetsam kills the app on Play with no dialog. Force it on a
+        // TV, point it at Caches (writable and purgeable there, unlike Documents), and lower
+        // the free-space floor from the iPhone default 2 GB, which a TV full of apps may not
+        // have. A value the player set in env.txt (already in the environment) wins.
+        if DeviceCompat.isTV {
+            let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+                .appendingPathComponent("guest-mem", isDirectory: true)
+            try? FileManager.default.createDirectory(at: caches, withIntermediateDirectories: true)
+            if getenv("DM_GUEST_FILE") == nil { setenv("DM_GUEST_FILE", "1", 1) }
+            if getenv("DM_GUEST_FILE_DIR") == nil { setenv("DM_GUEST_FILE_DIR", caches.path, 1) }
+            if getenv("DM_GUEST_FILE_MIN_FREE") == nil { setenv("DM_GUEST_FILE_MIN_FREE", "268435456", 1) }
+            LaunchBreadcrumb.markPlay("play-guest-file-env")
+        }
         LaunchBreadcrumb.markPlay("play-run-chain")
         Task.detached(priority: .userInitiated) {
             let rc = gameapp_run_chain()
