@@ -76,7 +76,7 @@ final class BootProgress: ObservableObject {
             return
         }
         let first = scan()
-        if first { presented = true }
+        if first { presented = true; LaunchBreadcrumb.markPlay("home") }
         if first || seconds > 1800 { hide() }
     }
 

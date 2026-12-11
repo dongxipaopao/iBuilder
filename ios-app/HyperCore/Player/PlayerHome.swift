@@ -32,9 +32,11 @@ struct PlayerRoot: View {
                     }
                 }
                 .onAppear {
+                    LaunchBreadcrumb.markPlay("play-cover")
                     // same order as the app's player: the present path first, a snapshot of the save, then the boot
                     GameLayerRegistry.requestedMode = Engine.metalFXRequestedMode(word: game.flags, gameID: game.id)
                     _ = Saves.snapshot(titleID: game.id, origin: .auto)
+                    LaunchBreadcrumb.markPlay("play-snapshot")
                     chain.play(game: game)
                 }
             }
@@ -42,6 +44,7 @@ struct PlayerRoot: View {
     }
 
     private func start(_ game: GameEntry) {
+        LaunchBreadcrumb.markPlay("play-tap")
         guard game.built else { return }
         shaderPack.refresh()
         // an export without its shaders is never booted blind: the card on the home screen asks for the pack
