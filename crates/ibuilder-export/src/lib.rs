@@ -483,7 +483,7 @@ fn player_info_plist(
     id: &str,
     name: &str,
     tid: &str,
-    icons: bool,
+    icon_files: &[String],
     target_tvos: bool,
 ) -> Value {
     let mut d = src.clone();
@@ -544,15 +544,37 @@ fn player_info_plist(
             d.remove(k);
         }
     }
-    if icons {
-        let mut primary = Value::dict();
-        primary.set(
-            "CFBundleIconFiles",
-            Value::Array(vec![Value::String("GameIcon60x60".into())]),
-        );
-        let mut icons = Value::dict();
-        icons.set("CFBundlePrimaryIcon", primary);
-        d.set("CFBundleIcons", icons);
+    if !icon_files.is_empty() {
+        let has = |n: &str| icon_files.iter().any(|f| f == n);
+        if target_tvos {
+            // On tvOS `CFBundlePrimaryIcon` is a STRING naming the icon file (400x240, with its @2x
+            // beside it), not the iOS dictionary: the dictionary form is ignored and the home screen
+            // shows the placeholder tile. The Top Shelf banners are named by their own keys.
+            if has("GameIconTV.png") {
+                let mut icons = Value::dict();
+                icons.set("CFBundlePrimaryIcon", Value::String("GameIconTV".into()));
+                d.set("CFBundleIcons", icons);
+            } else {
+                // no TV icon supplied: the source plist's iOS declaration names an asset that
+                // does not travel, so it goes rather than pointing at nothing
+                d.remove("CFBundleIcons");
+            }
+            if has("TopShelf.png") {
+                d.set("TVTopShelfImage", Value::String("TopShelf".into()));
+            }
+            if has("TopShelfWide.png") {
+                d.set("TVTopShelfImageWide", Value::String("TopShelfWide".into()));
+            }
+        } else {
+            let mut primary = Value::dict();
+            primary.set(
+                "CFBundleIconFiles",
+                Value::Array(vec![Value::String("GameIcon60x60".into())]),
+            );
+            let mut icons = Value::dict();
+            icons.set("CFBundlePrimaryIcon", primary);
+            d.set("CFBundleIcons", icons);
+        }
         d.remove("CFBundleIcons~ipad");
         d.remove("CFBundleIconName");
     }
@@ -698,7 +720,7 @@ pub fn plan(req: &Request<'_>) -> Result<Plan> {
         &bundle_id,
         req.game_name,
         tid,
-        !req.icons.is_empty(),
+        &req.icons.iter().map(|(n, _)| n.clone()).collect::<Vec<_>>(),
         req.target_tvos,
     );
     let app_dir = format!("{name}.app");
@@ -721,7 +743,12 @@ pub fn plan(req: &Request<'_>) -> Result<Plan> {
 
     // -- the player: the app's own files
     let skip_app = |rel: &str| -> bool {
-        rel == "Info.plist"
+        // The app's InfoPlist.strings localise CFBundleDisplayName/CFBundleName to « iBuilderNX »,
+        // which overrides the game name this plist carries: on the TV home screen the game showed
+        // as iBuilderNX while installers reading the plist showed the game. tvOS only; the usage
+        // descriptions fall back to the plist's own.
+        (req.target_tvos && rel.ends_with(".lproj/InfoPlist.strings"))
+            || rel == "Info.plist"
             || rel == "Assets.car"
             || (rel.starts_with("AppIcon") && rel.ends_with(".png"))
             || rel == "embedded.mobileprovision"
@@ -2129,15 +2156,46 @@ mod tests {
             "LSApplicationQueriesSchemes",
             Value::Array(vec![Value::String("sidestore".into())]),
         );
+        let out = player_info_plist(&src, "dev.ibuildernx.game.0100", "Game", "0100", &[], false);
+        assert!(out.get("CFBundleURLTypes").is_none());
+        assert!(out.get("LSApplicationQueriesSchemes").is_none());
+    }
+
+    #[test]
+    fn player_info_plist_tvos_icon_is_a_string() {
+        // tvOS reads CFBundlePrimaryIcon as a string naming the 400x240 file; the iOS dictionary
+        // form is ignored there (placeholder tile on the home screen).
+        let src = Value::dict();
+        let files = vec![
+            "GameIconTV.png".to_string(),
+            "GameIconTV@2x.png".to_string(),
+            "TopShelf.png".to_string(),
+            "TopShelfWide.png".to_string(),
+        ];
         let out = player_info_plist(
             &src,
             "dev.ibuildernx.game.0100",
             "Game",
             "0100",
-            false,
-            false,
+            &files,
+            true,
         );
-        assert!(out.get("CFBundleURLTypes").is_none());
-        assert!(out.get("LSApplicationQueriesSchemes").is_none());
+        let icons = out.get("CFBundleIcons").unwrap();
+        assert_eq!(
+            icons.get("CFBundlePrimaryIcon").and_then(Value::as_str),
+            Some("GameIconTV")
+        );
+        assert_eq!(
+            out.get("TVTopShelfImage").and_then(Value::as_str),
+            Some("TopShelf")
+        );
+        assert_eq!(
+            out.get("TVTopShelfImageWide").and_then(Value::as_str),
+            Some("TopShelfWide")
+        );
+        assert_eq!(
+            out.get("CFBundleDisplayName").and_then(Value::as_str),
+            Some("Game")
+        );
     }
 }

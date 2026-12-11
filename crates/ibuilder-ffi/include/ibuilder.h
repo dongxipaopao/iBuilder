@@ -466,6 +466,10 @@ typedef struct ibuilder_export_options {
     const char *expected_framework_id;  /* the framework id the app expects now (HyperBuild.plist's with the ACTIVE OTA host folded in), or NULL: the bundle's own */
     const char *host_sha;               /* the OTA host the game was assembled with, or NULL: the bundled host (written to the manifest) */
     const char *host_label;
+    const char *icon_tv;                /* 400x240 PNG of the game's cover for the TV home screen, or NULL (tvOS export only) */
+    const char *icon_tv_2x;             /* its 800x480 @2x, or NULL */
+    const char *topshelf;               /* 1920x720 Top Shelf banner, or NULL */
+    const char *topshelf_wide;          /* 2320x720 wide Top Shelf banner, or NULL */
 } ibuilder_export_options;
 
 int ibuilder_export_plan(const ibuilder_export_options *o, char *buf, int cap);

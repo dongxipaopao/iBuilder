@@ -273,7 +273,7 @@ final class IPAExport: ObservableObject {
         deinit { owned.forEach { free($0) } }
     }
 
-    private func options(game: GameEntry, signing: ExportSettings.Signing, fullImage: URL?, icons: (URL?, URL?),
+    private func options(game: GameEntry, signing: ExportSettings.Signing, fullImage: URL?, icons: ExportIcons,
                          sink: Sink?, withoutShaders: Bool = false, withoutRomfs: Bool = false, targetTvOS: Bool = false, entitlements: ExportEntitlements = ExportEntitlements()) -> COptions {
         let c = COptions()
         c.raw.struct_size = UInt32(MemoryLayout<ibuilder_export_options>.size)
@@ -284,8 +284,12 @@ final class IPAExport: ObservableObject {
         c.raw.game_name = c.str(game.name)
         c.raw.shader_pack = c.str(Self.shaderPack(for: game).path)
         if let fullImage { c.raw.full_image = c.str(fullImage.path) }
-        if let a = icons.0 { c.raw.icon_2x = c.str(a.path) }
-        if let b = icons.1 { c.raw.icon_3x = c.str(b.path) }
+        if let a = icons.icon2x { c.raw.icon_2x = c.str(a.path) }
+        if let b = icons.icon3x { c.raw.icon_3x = c.str(b.path) }
+        if let a = icons.iconTV { c.raw.icon_tv = c.str(a.path) }
+        if let b = icons.iconTV2x { c.raw.icon_tv_2x = c.str(b.path) }
+        if let a = icons.topShelf { c.raw.topshelf = c.str(a.path) }
+        if let b = icons.topShelfWide { c.raw.topshelf_wide = c.str(b.path) }
         if signing == .certificate {
             c.raw.flags |= UInt32(IBUILDER_EXPORT_IDENTITY)
             c.raw.sign = gameapp_sign
@@ -357,7 +361,7 @@ final class IPAExport: ObservableObject {
             preparing = false
             if case .failed(let why) = outcome { planError = why; return }
         }
-        let c = options(game: game, signing: signing, fullImage: nil, icons: (nil, nil), sink: nil)
+        let c = options(game: game, signing: signing, fullImage: nil, icons: ExportIcons(), sink: nil)
         let text: (Int32, String) = await Task.detached(priority: .userInitiated) {
             // with prod.keys loaded the export writes a .nsp/.xci game's add-ons whole: the plan then names no container for them
             _ = Engine.loadDirectKeys(reason: "export")
@@ -423,7 +427,7 @@ final class IPAExport: ObservableObject {
             let icons = Self.writeIcons(for: game)
             defer {
                 try? FileManager.default.removeItem(at: tmpImage)
-                [icons.0, icons.1].compactMap { $0 }.forEach { try? FileManager.default.removeItem(at: $0) }
+                icons.all.forEach { try? FileManager.default.removeItem(at: $0) }
                 withExtendedLifetime(sink) {}
             }
             // the full image: into the IPA (`embed`), or beside it as the RomFS.img the exported app imports (`withoutRomfs`)
@@ -438,7 +442,7 @@ final class IPAExport: ObservableObject {
                     return
                 }
                 var buf = [CChar](repeating: 0, count: 2048)
-                let o = await self.options(game: game, signing: signing, fullImage: nil, icons: (nil, nil), sink: sink)
+                let o = await self.options(game: game, signing: signing, fullImage: nil, icons: ExportIcons(), sink: sink)
                 let r = ibuilder_export_full_image(Engine.documents.path, imagePath.path, o.raw.log, o.raw.log_user,
                                                     o.raw.progress, o.raw.progress_user, &buf, 2048)
                 if r != 0 {
@@ -544,27 +548,48 @@ final class IPAExport: ObservableObject {
         phase = ""
     }
 
-    // MARK: - The cover as the two icons iOS reads (120 and 180 px PNG)
+    // MARK: - The cover as the icons each platform reads
 
-    nonisolated private static func writeIcons(for game: GameEntry) -> (URL?, URL?) {
+    /// The game's cover rendered at every size an export can declare: the two square iOS icons
+    /// (120/180 px) and the tvOS brand images (400x240 + @2x home-screen icon, Top Shelf banners).
+    /// tvOS reads `CFBundlePrimaryIcon` as the name of the 400x240 file; without it the TV home
+    /// screen shows the placeholder tile while installers show the square icon.
+    struct ExportIcons {
+        var icon2x: URL?
+        var icon3x: URL?
+        var iconTV: URL?
+        var iconTV2x: URL?
+        var topShelf: URL?
+        var topShelfWide: URL?
+        var all: [URL] { [icon2x, icon3x, iconTV, iconTV2x, topShelf, topShelfWide].compactMap { $0 } }
+    }
+
+    nonisolated private static func writeIcons(for game: GameEntry) -> ExportIcons {
         guard let jpeg = game.icon, let src = CGImageSourceCreateWithData(jpeg as CFData, nil),
-              let image = CGImageSourceCreateImageAtIndex(src, 0, nil) else { return (nil, nil) }
+              let image = CGImageSourceCreateImageAtIndex(src, 0, nil) else { return ExportIcons() }
         let dir = FileManager.default.temporaryDirectory
-        func png(_ size: Int, _ name: String) -> URL? {
+        func png(_ width: Int, _ height: Int, _ name: String) -> URL? {
             let space = CGColorSpaceCreateDeviceRGB()
-            guard let ctx = CGContext(data: nil, width: size, height: size, bitsPerComponent: 8, bytesPerRow: size * 4,
+            guard let ctx = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
                                       space: space, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return nil }
             ctx.interpolationQuality = .high
-            // fill the square: the cover is cropped to the centre, never stretched
-            let w = CGFloat(image.width), h = CGFloat(image.height), s = CGFloat(size)
-            let scale = max(s / w, s / h)
-            ctx.draw(image, in: CGRect(x: (s - w * scale) / 2, y: (s - h * scale) / 2, width: w * scale, height: h * scale))
+            // fill the frame: the cover is cropped to the centre, never stretched
+            let w = CGFloat(image.width), h = CGFloat(image.height)
+            let tw = CGFloat(width), th = CGFloat(height)
+            let scale = max(tw / w, th / h)
+            ctx.draw(image, in: CGRect(x: (tw - w * scale) / 2, y: (th - h * scale) / 2, width: w * scale, height: h * scale))
             guard let out = ctx.makeImage() else { return nil }
             let url = dir.appendingPathComponent("\(game.id)-\(name)")
             guard let dest = CGImageDestinationCreateWithURL(url as CFURL, UTType.png.identifier as CFString, 1, nil) else { return nil }
             CGImageDestinationAddImage(dest, out, nil)
             return CGImageDestinationFinalize(dest) ? url : nil
         }
-        return (png(120, "GameIcon60x60@2x.png"), png(180, "GameIcon60x60@3x.png"))
+        return ExportIcons(
+            icon2x: png(120, 120, "GameIcon60x60@2x.png"),
+            icon3x: png(180, 180, "GameIcon60x60@3x.png"),
+            iconTV: png(400, 240, "GameIconTV.png"),
+            iconTV2x: png(800, 480, "GameIconTV@2x.png"),
+            topShelf: png(1920, 720, "TopShelf.png"),
+            topShelfWide: png(2320, 720, "TopShelfWide.png"))
     }
 }

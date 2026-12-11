@@ -76,6 +76,12 @@ pub struct ExportOptions {
     /// the OTA engine host the game was assembled with (sha, label), or NULL: the bundled host
     pub host_sha: *const c_char,
     pub host_label: *const c_char,
+    /// tvOS brand images of the game's cover (NULL: none): the 400x240 home-screen icon, its
+    /// 800x480 @2x, and the 1920x720 / 2320x720 Top Shelf banners. Read only for a tvOS export.
+    pub icon_tv: *const c_char,
+    pub icon_tv_2x: *const c_char,
+    pub topshelf: *const c_char,
+    pub topshelf_wide: *const c_char,
 }
 
 /// The app's signer behind the `CodeSigner` seam: `gameapp_sign(user, framework_dir, exe, ...)` signs `<framework_dir>/<exe>` and reports the mode and identifier it used.
@@ -403,8 +409,26 @@ unsafe fn read_opts<'a>(o: *const ExportOptions) -> Result<Opts<'a>, String> {
     };
     // SAFETY: as above.
     let (full, i2, i3) = unsafe { (cstr(r.full_image), cstr(r.icon_2x), cstr(r.icon_3x)) };
+    // SAFETY: NUL-terminated strings or NULL, by the contract above.
+    let (itv, itv2, ts, tsw) = unsafe {
+        (
+            cstr(r.icon_tv),
+            cstr(r.icon_tv_2x),
+            cstr(r.topshelf),
+            cstr(r.topshelf_wide),
+        )
+    };
     let mut icons = Vec::new();
-    for (n, p) in [("GameIcon60x60@2x.png", i2), ("GameIcon60x60@3x.png", i3)] {
+    let mut named = vec![("GameIcon60x60@2x.png", i2), ("GameIcon60x60@3x.png", i3)];
+    if r.flags & EXPORT_TARGET_TVOS != 0 {
+        named.extend([
+            ("GameIconTV.png", itv),
+            ("GameIconTV@2x.png", itv2),
+            ("TopShelf.png", ts),
+            ("TopShelfWide.png", tsw),
+        ]);
+    }
+    for (n, p) in named {
         if let Some(p) = p.filter(|p| !p.is_empty()) {
             let b = std::fs::read(&p).map_err(|e| format!("icône {p}: {e}"))?;
             icons.push((n.to_string(), b));
