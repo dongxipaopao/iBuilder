@@ -202,3 +202,103 @@ extension View {
         if DeviceCompat.isTV { self } else { self.textSelection(.enabled) }
     }
 }
+
+/// TV layout for the exported player. The player screens were laid out for a phone: a 520 pt
+/// column and `.sheet` panels, which tvOS presents as a narrow card floating in the middle of
+/// the television. On a TV the same screens run full-bleed landscape: panels are full-screen
+/// covers, content is capped at a television width with generous margins, type and targets are
+/// sized for viewing distance, and focus is drawn by our own button style (the tvOS `.plain`
+/// style pads the focused label with a light plate, which reads as a white frame on the dark
+/// player ground). Every value branches on `DeviceCompat.isTV`, so iOS layout is unchanged.
+enum TVLayout {
+    static var isTV: Bool { DeviceCompat.isTV }
+    /// Content cap: phone column on iOS, television width on tvOS.
+    static var contentWidth: CGFloat { isTV ? 1500 : 520 }
+    static var panelWidth: CGFloat { isTV ? 1500 : .infinity }
+    static var horizontalInset: CGFloat { isTV ? 72 : Theme.inset }
+    static var verticalInset: CGFloat { isTV ? 48 : Theme.inset }
+    /// Type/target scale for viewing distance.
+    static func size(_ phone: CGFloat, tv: CGFloat) -> CGFloat { isTV ? tv : phone }
+}
+
+/// Focus-visible button style for the TV player: no system plate, a white ring and a slight
+/// enlargement on the focused control, so the remote's position is always obvious.
+struct TVPlayerButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        TVPlayerButtonBody(configuration: configuration)
+    }
+    private struct TVPlayerButtonBody: View {
+        let configuration: ButtonStyleConfiguration
+        @Environment(\.isFocused) private var isFocused
+        var body: some View {
+            configuration.label
+                .opacity(configuration.isPressed ? 0.85 : 1)
+                .scaleEffect(isFocused ? 1.04 : 1)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .strokeBorder(isFocused ? Color.white.opacity(0.9) : Color.clear, lineWidth: 3)
+                )
+                .shadow(color: isFocused ? .black.opacity(0.45) : .clear, radius: 12, y: 6)
+                .animation(.easeInOut(duration: 0.15), value: isFocused)
+        }
+    }
+}
+
+extension View {
+    /// `.plain` on iOS exactly as before; the focus-ring style on tvOS.
+    @ViewBuilder func tvPlayerButtonStyle() -> some View {
+        if DeviceCompat.isTV {
+            self.buttonStyle(TVPlayerButtonStyle()).focusEffectDisabled(true)
+        } else {
+            self.buttonStyle(.plain)
+        }
+    }
+
+    /// A player panel: a sheet on iOS, a full-screen cover on tvOS (a tvOS sheet is the narrow
+    /// phone card this layout exists to remove).
+    @ViewBuilder func tvPlayerPanel<Item: Identifiable, Content: View>(
+        item: Binding<Item?>,
+        onDismiss: (() -> Void)? = nil,
+        @ViewBuilder content: @escaping (Item) -> Content
+    ) -> some View {
+        if DeviceCompat.isTV {
+            self.fullScreenCover(item: item, onDismiss: onDismiss, content: content)
+        } else {
+            self.sheet(item: item, onDismiss: onDismiss, content: content)
+        }
+    }
+
+    /// Panel content frame: phone padding on iOS, television margins and width cap on tvOS.
+    func tvPanelContent() -> some View {
+        self
+            .padding(.horizontal, TVLayout.horizontalInset)
+            .padding(.vertical, TVLayout.verticalInset)
+            .frame(maxWidth: TVLayout.panelWidth)
+            .frame(maxWidth: .infinity)
+    }
+}
+
+extension View {
+    /// Boolean form of `tvPlayerPanel(item:)`.
+    @ViewBuilder func tvPlayerPanel<Content: View>(
+        isPresented: Binding<Bool>,
+        onDismiss: (() -> Void)? = nil,
+        @ViewBuilder content: @escaping () -> Content
+    ) -> some View {
+        if DeviceCompat.isTV {
+            self.fullScreenCover(isPresented: isPresented, onDismiss: onDismiss, content: content)
+        } else {
+            self.sheet(isPresented: isPresented, onDismiss: onDismiss, content: content)
+        }
+    }
+
+    /// Sheet detents/drag indicator on iOS; untouched on tvOS, where the panel is a full-screen
+    /// cover and those modifiers have no meaning.
+    @ViewBuilder func tvSafeSheetChrome() -> some View {
+        if DeviceCompat.isTV {
+            self
+        } else {
+            self.presentationDetents([.fraction(0.36), .medium]).presentationDragIndicator(.visible)
+        }
+    }
+}

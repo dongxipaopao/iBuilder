@@ -338,7 +338,7 @@ struct Segmented: View {
         let active = binding?.wrappedValue ?? value
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
-                Text(label).font(Theme.body(14, .medium)).foregroundStyle(Theme.text)
+                Text(label).font(Theme.body(TVLayout.size(14, tv: 22), .medium)).foregroundStyle(Theme.text)
                 if let caption {
                     InfoHintButton(title: label, message: caption)
                 }
@@ -362,14 +362,14 @@ struct Segmented: View {
                         write(opt.0)
                         after?()
                     } label: {
-                        Text(opt.1).font(Theme.body(12, .semibold))
+                        Text(opt.1).font(Theme.body(TVLayout.size(12, tv: 19), .semibold))
                             .lineLimit(1).minimumScaleFactor(0.7)
                             .foregroundStyle(active == opt.0 ? gameOnAccent : Color.white.opacity(0.75))
                             .padding(.horizontal, 2)
-                            .frame(maxWidth: .infinity).frame(height: 36)
+                            .frame(maxWidth: .infinity).frame(height: TVLayout.size(36, tv: 58))
                             .background(active == opt.0 ? gameAccent : Color.clear)
                     }
-                    .buttonStyle(.plain)
+                    .tvPlayerButtonStyle()
                 }
             }
             .background(Theme.ground)
@@ -428,7 +428,7 @@ struct GameLanguagePicker: View {
                             Text("Passer en \(GameLanguageLogic.name(suggested, row: row, in: locale))")
                                 .font(Theme.body(12, .semibold)).foregroundStyle(gameAccent)
                         }
-                        .buttonStyle(.plain)
+                        .tvPlayerButtonStyle()
                         .accessibilityIdentifier("game-language-suggested")
                     }
                 }
@@ -506,7 +506,7 @@ struct ProfilePicker: View {
         let matchedCustom = activeCustomID
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text("Profil rapide").font(Theme.body(14, .medium)).foregroundStyle(Theme.text)
+                Text("Profil rapide").font(Theme.body(TVLayout.size(14, tv: 22), .medium)).foregroundStyle(Theme.text)
                 if matchedCustom == nil && (value == "turbo_fps" || value == "coolboost") {
                     Text("expérimental actif").font(Theme.body(10, .semibold)).foregroundStyle(Theme.warn)
                         .padding(.horizontal, 6).padding(.vertical, 2)
@@ -520,16 +520,16 @@ struct ProfilePicker: View {
                         applyBuiltIn(p.key)
                     } label: {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(p.title).font(Theme.body(14, .semibold)).foregroundStyle(on ? gameAccent : Theme.text)
+                            Text(p.title).font(Theme.body(TVLayout.size(14, tv: 21), .semibold)).foregroundStyle(on ? gameAccent : Theme.text)
                             Text(p.key == "quality_40" && !GameSettingsFile.supports40(id) ? "MetalFX qualité ; 40 images/s pour les seuls jeux qui le gèrent" : p.line)
-                                .font(Theme.body(11)).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
+                                .font(Theme.body(TVLayout.size(11, tv: 16))).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
                         }
-                        .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
+                        .frame(maxWidth: .infinity, minHeight: TVLayout.size(52, tv: 92), alignment: .leading)
                         .padding(.horizontal, 12).padding(.vertical, 8)
                         .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(on ? gameAccent.opacity(0.14) : Theme.ground))
                         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(on ? gameAccent.opacity(0.7) : Theme.line))
                     }
-                    .buttonStyle(.plain)
+                    .tvPlayerButtonStyle()
                     .accessibilityIdentifier("profile-\(p.key)")
                 }
             }
@@ -544,7 +544,7 @@ struct ProfilePicker: View {
                     Label("Enregistrer", systemImage: "plus.circle.fill")
                         .font(Theme.body(12, .semibold)).foregroundStyle(gameAccent)
                 }
-                .buttonStyle(.plain)
+                .tvPlayerButtonStyle()
                 .accessibilityIdentifier("profile-custom-add")
             }
             .padding(.top, 2)
@@ -742,9 +742,12 @@ struct GameSettingsCard: View {
                         GameLanguagePicker(id: id)
                         row("Cadrage de l'image", caption: inGame(.pictureFit), key: "picture", fallback: "fit", [("fit", "Ajustée"), ("fill", "Remplie")])
                         row("Afficher les images par seconde", key: "show_fps", fallback: "1", [("0", "Non"), ("1", "Oui")])
-                        row("Vibrations (Haptics)", caption: inGame(.rumble),
-                            key: "phone_haptics", fallback: "1",
-                            [("1", "Activées"), ("0", "Coupées")])
+                        // No phone haptics on a television: the row is meaningless there.
+                        if !DeviceCompat.isTV {
+                            row("Vibrations (Haptics)", caption: inGame(.rumble),
+                                key: "phone_haptics", fallback: "1",
+                                [("1", "Activées"), ("0", "Coupées")])
+                        }
                         row("Multijoueur local", caption: "Joue avec d'autres appareils sur le même Wi-Fi (modes LAN et sans fil local du jeu). iOS demande l'accès au réseau local au lancement du jeu.",
                             key: "lan_play", fallback: "0",
                             [("0", "Non"), ("1", "Oui")])
@@ -754,7 +757,7 @@ struct GameSettingsCard: View {
                     Button { withAnimation(.easeInOut(duration: 0.2)) { advancedOpen.toggle() } } label: {
                         HStack(spacing: 12) {
                             VStack(alignment: .leading, spacing: 2) {
-                                Text("Avancé").font(Theme.display(16, .medium)).foregroundStyle(Theme.text)
+                                Text("Avancé").font(Theme.display(TVLayout.size(16, tv: 24), .medium)).foregroundStyle(Theme.text)
                                 Text("Qualité 3D, shaders, mémoire et cadence").font(Theme.body(12)).foregroundStyle(Theme.muted)
                             }
                             Spacer(minLength: 8)
@@ -762,7 +765,7 @@ struct GameSettingsCard: View {
                         }
                         .padding(.horizontal, 16).padding(.vertical, 13).contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .tvPlayerButtonStyle()
                     .accessibilityIdentifier("game-settings-advanced")
                     if advancedOpen {
                         Hairline()
@@ -772,7 +775,7 @@ struct GameSettingsCard: View {
                     Button { withAnimation(.easeInOut(duration: 0.2)) { experimentalOpen.toggle() } } label: {
                         HStack(spacing: 12) {
                             VStack(alignment: .leading, spacing: 2) {
-                                Text("Expérimental").font(Theme.display(16, .medium)).foregroundStyle(Theme.warn)
+                                Text("Expérimental").font(Theme.display(TVLayout.size(16, tv: 24), .medium)).foregroundStyle(Theme.warn)
                                 Text("Profils Turbo/CoolBoost, FrameGen, Metal 4, format large").font(Theme.body(12)).foregroundStyle(Theme.muted)
                             }
                             Spacer(minLength: 8)
@@ -780,7 +783,7 @@ struct GameSettingsCard: View {
                         }
                         .padding(.horizontal, 16).padding(.vertical, 13).contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .tvPlayerButtonStyle()
                     .accessibilityIdentifier("game-settings-experimental")
                     if experimentalOpen {
                         Hairline()
@@ -1068,7 +1071,7 @@ struct GameSettingsCard: View {
                         .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(on ? Theme.warn.opacity(0.14) : Theme.ground))
                         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(on ? Theme.warn.opacity(0.7) : Theme.line))
                     }
-                    .buttonStyle(.plain)
+                    .tvPlayerButtonStyle()
                     .accessibilityIdentifier("profile-\(p.key)")
                 }
             }
