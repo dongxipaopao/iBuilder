@@ -43,6 +43,10 @@ fn request(f: &Fixture, target_tvos: bool) -> Request<'_> {
                 "GameIcon60x60@3x.png".into(),
                 vec![0x89, b'P', b'N', b'G', 4, 5, 6],
             ),
+            ("GameIconTV.png".into(), vec![0x89, b'P', b'N', b'G', 7]),
+            ("GameIconTV@2x.png".into(), vec![0x89, b'P', b'N', b'G', 8]),
+            ("TopShelf.png".into(), vec![0x89, b'P', b'N', b'G', 9]),
+            ("TopShelfWide.png".into(), vec![0x89, b'P', b'N', b'G', 10]),
         ],
         keep_bridge: false,
         bundle_id: None,
@@ -69,6 +73,12 @@ fn strings(v: &[&str]) -> Value {
 fn tvos_export_claims_the_tv_platform() {
     let f = fixture("tvos", "sparse");
     write(f.app.join("Info.plist"), HOST_INFO);
+    // the host app localises its display name to « iBuilderNX »: it must not travel into a tvOS
+    // export, or the TV home screen names the game iBuilderNX
+    write(
+        f.app.join("en.lproj/InfoPlist.strings"),
+        "\"CFBundleDisplayName\" = \"iBuilderNX\";\n",
+    );
     let rep = export(&request(&f, true), &Signing::Adhoc, &mut |_| {}, &|| false).unwrap();
 
     // the file is named for the TV; the .app inside keeps the game's name
@@ -116,6 +126,43 @@ fn tvos_export_claims_the_tv_platform() {
     assert_eq!(
         fw.get("UIDeviceFamily"),
         Some(&Value::Array(vec![Value::Integer(3)]))
+    );
+
+    // the name and icon the TV home screen reads: the game's, in the tvOS forms (the primary
+    // icon is a string naming the 400x240 file, not the iOS dictionary)
+    assert_eq!(
+        info.get("CFBundleDisplayName").unwrap().as_str(),
+        Some("Grizzy and the Lemmings - Crazy Party")
+    );
+    let icons = info.get("CFBundleIcons").unwrap();
+    assert_eq!(
+        icons.get("CFBundlePrimaryIcon").and_then(Value::as_str),
+        Some("GameIconTV")
+    );
+    assert_eq!(
+        info.get("TVTopShelfImage").and_then(Value::as_str),
+        Some("TopShelf")
+    );
+    assert_eq!(
+        info.get("TVTopShelfImageWide").and_then(Value::as_str),
+        Some("TopShelfWide")
+    );
+    for f in [
+        "GameIconTV.png",
+        "GameIconTV@2x.png",
+        "TopShelf.png",
+        "TopShelfWide.png",
+    ] {
+        assert!(
+            z.names().iter().any(|n| n == &format!("{APP}{f}")),
+            "{f} missing from the tvOS export"
+        );
+    }
+    assert!(
+        !z.names()
+            .iter()
+            .any(|n| n.ends_with(".lproj/InfoPlist.strings")),
+        "InfoPlist.strings travelled into the tvOS export"
     );
 
     // the manifest says which platform this package is

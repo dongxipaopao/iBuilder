@@ -57,6 +57,10 @@ fn opts(f: &Fixture, keep: &mut Strings) -> ExportOptions {
         expected_framework_id: std::ptr::null(),
         host_sha: std::ptr::null(),
         host_label: std::ptr::null(),
+        icon_tv: std::ptr::null(),
+        icon_tv_2x: std::ptr::null(),
+        topshelf: std::ptr::null(),
+        topshelf_wide: std::ptr::null(),
     }
 }
 
