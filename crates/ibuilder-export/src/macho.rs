@@ -77,7 +77,7 @@ pub fn arm64_slice(path: &Path) -> Option<(u64, u64)> {
 /// weakens those loads: dyld then skips a missing one and loads a present one exactly as before, which is
 /// why the list may err on the wide side. Core frameworks tvOS does ship (Foundation, UIKit, SwiftUI,
 /// Metal, GameController, ...) are never listed.
-const TVOS_ABSENT_FRAMEWORKS: [&str; 8] = [
+const TVOS_ABSENT_FRAMEWORKS: [&str; 10] = [
     "MessageUI",
     "PhotosUI",
     "_PhotosUI_SwiftUI",
@@ -86,6 +86,10 @@ const TVOS_ABSENT_FRAMEWORKS: [&str; 8] = [
     "CoreHaptics",
     "Photos",
     "MetalFX",
+    // The host links these two; tvOS ships neither in usable form (no motion sensors, no
+    // screen recording), so a strong load would refuse the game framework when it is dlopened.
+    "CoreMotion",
+    "ReplayKit",
 ];
 
 /// Whether a dylib install name names one of `TVOS_ABSENT_FRAMEWORKS`, matched on the whole framework

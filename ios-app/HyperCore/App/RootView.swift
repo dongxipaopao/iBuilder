@@ -1,7 +1,25 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
+/// The first view: an exported tvOS player on a TV starts behind the launch gate (its diagnostic
+/// first screen); an iOS player goes straight to its home; the app itself to the tabs. The tabs'
+/// state (`StandardRootView`) is only created on that last path -- as `RootView`'s own
+/// `@StateObject`s it was created even in a player, before `body` could choose.
 struct RootView: View {
+    typealias Tab = StandardRootView.Tab
+
+    var body: some View {
+        if HyperCoreApp.isTVPlayerLaunch {
+            TVLaunchGate()
+        } else if ExportedGame.isPlayer {
+            PlayerRoot()
+        } else {
+            StandardRootView()
+        }
+    }
+}
+
+struct StandardRootView: View {
     enum Tab: String, CaseIterable, Identifiable {
         case library = "Bibliothèque"
         case build = "Build"
@@ -27,7 +45,7 @@ struct RootView: View {
         }
     }
 
-    @State private var tab: Tab = RootView.initialTab
+    @State private var tab: Tab = StandardRootView.initialTab
     /// One runner for the whole app: the Build tab starts it, the Library can start a game with it.
     @StateObject private var chain = ChainRunner()
     /// Read, not observed: the downloads' progress changes this store every second, and observing it here re-rendered the whole app
@@ -62,11 +80,7 @@ struct RootView: View {
         return .library
     }
 
-    var body: some View {
-        // An exported IPA (docs/EXPORT-LIVECONTAINER.md) is a one-game player: its own screen, none of the tabs below, so none of
-        // the state they own (the sources, the build queue, the shelf) is even created.
-        if ExportedGame.isPlayer { PlayerRoot() } else { standardBody }
-    }
+    var body: some View { standardBody }
 
     private var standardBody: some View {
         // A regular width of at least 820 pt (an iPad's full screen, a wide Stage Manager window) takes the iPad layout: the sidebar,
