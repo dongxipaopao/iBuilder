@@ -1,6 +1,33 @@
 import SwiftUI
 
+/// Entry point. `SceneBuilder` has no `buildEither`, so `body` cannot branch on
+/// `DeviceCompat.isTV` to skip the `commands` modifier (that was the 0.3.7/0.3.8 compile
+/// failure: "closure containing control flow statement cannot be used with result builder
+/// 'SceneBuilder'"). Two `App` types instead, chosen here at runtime: on a TV the binary is
+/// iOS-built and SwiftUI's `commands` scene modifier does not exist on tvOS -- weak-imported
+/// it binds to zero and calling it vanishes the app before frame one. iOS keeps the menu bar
+/// and shortcuts exactly as before.
 @main
+enum HyperCoreMain {
+    static func main() {
+        if DeviceCompat.isTV {
+            HyperCoreTVApp.main()
+        } else {
+            HyperCoreApp.main()
+        }
+    }
+}
+
+/// The TV twin of `HyperCoreApp`: same launch, same window group, no `commands` modifier.
+struct HyperCoreTVApp: App {
+    @StateObject private var library = LibraryStore()
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
+
+    init() { HyperCoreApp.performLaunchInit() }
+
+    var body: some Scene { HyperCoreApp.makeWindowGroup(library: library) }
+}
+
 struct HyperCoreApp: App {
     @StateObject private var library = LibraryStore()
     /// The external display's scene (a TV, AirPlay) goes to `ExternalSceneDelegate` (External/ExternalDisplay.swift).
@@ -12,7 +39,9 @@ struct HyperCoreApp: App {
     /// iOS (the app and iOS players) runs them in `init` exactly as before.
     static var isTVPlayerLaunch: Bool { ExportedGame.isTVPlayer && DeviceCompat.isTV }
 
-    init() {
+    init() { Self.performLaunchInit() }
+
+    static func performLaunchInit() {
         LaunchBreadcrumb.mark("init")
         if Self.isTVPlayerLaunch {
             LaunchBreadcrumb.mark("tv-gate-pending")
@@ -98,17 +127,11 @@ struct HyperCoreApp: App {
 
     var body: some Scene {
         // ⌘R, ⌘I, ⇧⌘I, ⌘1-3 ...: the menu bar and the shortcut overlay, titles in French (App/AppShortcuts.swift).
-        // Never on a TV: SwiftUI's `commands` scene modifier does not exist on tvOS, and this iOS-built
-        // binary weak-imports it there -- calling it jumps to zero and the app vanishes before frame one.
-        // The branch must skip the modifier itself, not just its contents.
-        if DeviceCompat.isTV {
-            windowGroup
-        } else {
-            windowGroup.commands { AppCommands() }
-        }
+        // Never reached on a TV: `HyperCoreMain` runs `HyperCoreTVApp` there (see above).
+        Self.makeWindowGroup(library: library).commands { AppCommands() }
     }
 
-    private var windowGroup: some Scene {
+    static func makeWindowGroup(library: LibraryStore) -> some Scene {
         WindowGroup {
             RootView()
                 .environmentObject(library)
