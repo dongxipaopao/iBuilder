@@ -529,6 +529,20 @@ fn player_info_plist(
         );
         d.remove("UISupportedInterfaceOrientations~ipad");
         d.remove("UISupportedDevices");
+        // iOS-only declarations a TV app must not carry: the external-display scene role does
+        // not exist on tvOS (the scene manifest naming it can refuse the launch), and there is
+        // no Files sharing, status bar or Photos library to describe.
+        for k in [
+            "UIApplicationSceneManifest",
+            "UIFileSharingEnabled",
+            "LSSupportsOpeningDocumentsInPlace",
+            "CADisableMinimumFrameDurationOnPhone",
+            "UIStatusBarStyle",
+            "NSPhotoLibraryAddUsageDescription",
+            "CFBundleIcons~ipad",
+        ] {
+            d.remove(k);
+        }
     }
     if icons {
         let mut primary = Value::dict();
