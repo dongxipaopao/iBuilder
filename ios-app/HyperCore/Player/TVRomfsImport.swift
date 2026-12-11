@@ -97,6 +97,11 @@ final class TVRomfsImportModel: ObservableObject {
             guard let self, self.viewActive, let ip = self.localIP else { return }
             self.urlString = "http://\(ip):\(port)/"
         }
+        server.onWaiting = { [weak self] text in
+            guard let self, self.viewActive else { return }
+            // Local Network permission / network not ready: say so instead of spinning forever.
+            if self.phase == .waiting { self.phase = .failed(text) }
+        }
         server.onStartFailure = { [weak self] text in
             guard let self, self.viewActive else { return }
             self.phase = .failed(String(format: String(localized: "Le serveur d'envoi n'a pas pu démarrer : %@"), text))
@@ -309,6 +314,11 @@ final class TVRomfsImportModel: ObservableObject {
             if ip.isEmpty || ip == "0.0.0.0" { continue }
             if name == "en0" { return ip }
             if name == "en1", fallback == nil { fallback = ip }
+            // Any other private IPv4 (wired/wireless naming differs by model and OS): keep the
+            // first as a last resort rather than reporting "no network" on a connected TV.
+            if fallback == nil, ip.hasPrefix("192.168.") || ip.hasPrefix("10.") || ip.hasPrefix("172.") {
+                fallback = ip
+            }
         }
         return fallback
     }

@@ -529,6 +529,23 @@ fn player_info_plist(
         );
         d.remove("UISupportedInterfaceOrientations~ipad");
         d.remove("UISupportedDevices");
+        // The game framework's minimum OS is 26 (the host is linked for it): say so in the
+        // plist too, instead of the shell's 17, which would install on a TV that then cannot
+        // dlopen the game. The iOS build stamps go: this package claims AppleTVOS only.
+        d.set("MinimumOSVersion", Value::String("26.0".into()));
+        for k in [
+            "LSRequiresIPhoneOS",
+            "DTPlatformName",
+            "DTPlatformVersion",
+            "DTSDKName",
+            "DTSDKBuild",
+            "DTXcode",
+            "DTXcodeBuild",
+            "DTCompiler",
+            "BuildMachineOSBuild",
+        ] {
+            d.remove(k);
+        }
         // iOS-only declarations a TV app must not carry: the external-display scene role does
         // not exist on tvOS (the scene manifest naming it can refuse the launch), and there is
         // no Files sharing, status bar or Photos library to describe.
@@ -543,6 +560,12 @@ fn player_info_plist(
         ] {
             d.remove(k);
         }
+    }
+    if target_tvos && icon_files.is_empty() {
+        // No TV icon supplied at all: the source plist's iOS dictionary form is ignored on
+        // tvOS and names an asset that does not travel; drop it rather than point at nothing.
+        d.remove("CFBundleIcons");
+        d.remove("CFBundleIconName");
     }
     if !icon_files.is_empty() {
         let has = |n: &str| icon_files.iter().any(|f| f == n);
@@ -748,6 +771,7 @@ pub fn plan(req: &Request<'_>) -> Result<Plan> {
         // as iBuilderNX while installers reading the plist showed the game. tvOS only; the usage
         // descriptions fall back to the plist's own.
         (req.target_tvos && rel.ends_with(".lproj/InfoPlist.strings"))
+            || (req.target_tvos && rel.starts_with("Metadata.appintents/"))
             || rel == "Info.plist"
             || rel == "Assets.car"
             || (rel.starts_with("AppIcon") && rel.ends_with(".png"))
@@ -886,13 +910,32 @@ pub fn plan(req: &Request<'_>) -> Result<Plan> {
             continue;
         }
         sizes.game += md.len();
-        entries.push(Entry {
-            name: format!("{fw_name}{rel}"),
-            mode: 0o100644,
-            mtime: mtime_of(&md),
-            src: Src::File(path),
-            size: md.len(),
-        });
+        // A nested Mach-O (helper dylib, second framework binary) gets the same treatment as
+        // in the app bundle -- retargeted on tvOS and signed -- not shipped raw at mode 644,
+        // where dyld would refuse its iOS platform at dlopen time.
+        let nested_macho = !md.file_type().is_symlink()
+            && matches!(macho::kind(&path), Ok(macho::Kind::Thin64 { .. }));
+        if nested_macho {
+            entries.push(Entry {
+                name: format!("{fw_name}{rel}"),
+                mode: 0o100755,
+                mtime: mtime_of(&md),
+                src: Src::Macho {
+                    orig: path,
+                    role: Role::Loose,
+                    thin: None,
+                },
+                size: md.len(),
+            });
+        } else {
+            entries.push(Entry {
+                name: format!("{fw_name}{rel}"),
+                mode: 0o100644,
+                mtime: mtime_of(&md),
+                src: Src::File(path),
+                size: md.len(),
+            });
+        }
     }
 
     // -- the framework stamp: this app built it, and it is signed for a player (no more "export only")
@@ -1459,6 +1502,11 @@ fn sign_all(
         if plan.target_tvos {
             macho::retarget_tvos(&dst)
                 .map_err(io_err(format!("retouche tvOS de {}", orig.display())))?;
+            // Export success must mean retargeted: a binary still claiming iOS, or still
+            // strongly loading a framework tvOS does not ship, fails the export here with a
+            // reason instead of failing silently on the TV.
+            macho::verify_tvos(&dst)
+                .map_err(io_err(format!("vérification tvOS de {}", orig.display())))?;
         }
         staged.push((i, dst, dir));
     }

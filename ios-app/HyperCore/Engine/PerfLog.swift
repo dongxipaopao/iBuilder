@@ -168,8 +168,11 @@ final class PerfMeter: ObservableObject {
     /// The session's start: its settings, the build and the mods it runs, the battery, the trial it is.
     private static func sessionContext(gameID: String) -> SessionSummary {
         let docs = Engine.documents
-        UIDevice.current.isBatteryMonitoringEnabled = true
-        let level = UIDevice.current.batteryLevel
+        // No battery on a TV: skip the iOS device properties entirely.
+        let level: Float = DeviceCompat.isTV ? -1 : {
+            UIDevice.current.isBatteryMonitoringEnabled = true
+            return UIDevice.current.batteryLevel
+        }()
         let stamp = (try? String(contentsOf: docs.appendingPathComponent("gameapp.framework"), encoding: .utf8)) ?? ""
         let mods = Mods.list(titleId: gameID).filter(\.enabled).map { m in
             ([m.name] + m.patches.filter(\.on).map { "p:" + $0.name } + m.cheats.filter(\.on).map { "c:" + $0.name }).joined(separator: ",")
@@ -192,6 +195,7 @@ final class PerfMeter: ObservableObject {
     }
 
     private static func onPower() -> Bool {
+        if DeviceCompat.isTV { return true }
         let s = UIDevice.current.batteryState
         return s == .charging || s == .full
     }
@@ -214,7 +218,7 @@ final class PerfMeter: ObservableObject {
         s.avgGpuMs = rec.avgGpuMs
         s.peakThermalRaw = rec.peakThermalRaw
         s.peakMemMB = rec.peakMemMB
-        let level = UIDevice.current.batteryLevel
+        let level: Float = DeviceCompat.isTV ? -1 : UIDevice.current.batteryLevel
         s.batteryEnd = level >= 0 ? Double(level) : nil
         if Self.onPower() { s.charging = true }
         sessionContext?.charging = s.charging

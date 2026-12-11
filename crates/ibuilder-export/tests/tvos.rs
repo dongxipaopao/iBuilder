@@ -107,6 +107,13 @@ fn tvos_export_claims_the_tv_platform() {
             "UIInterfaceOrientationLandscapeRight"
         ]))
     );
+    // minimum OS aligns with the game framework's 26, and no iOS build stamps remain
+    assert_eq!(
+        info.get("MinimumOSVersion").and_then(Value::as_str),
+        Some("26.0")
+    );
+    assert!(info.get("LSRequiresIPhoneOS").is_none());
+    assert!(info.get("DTPlatformName").is_none());
     assert!(info.get("UISupportedInterfaceOrientations~ipad").is_none());
     assert!(info.get("UISupportedDevices").is_none());
     // and it is still this game's player

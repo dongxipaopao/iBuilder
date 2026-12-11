@@ -255,6 +255,7 @@ pub fn retarget_tvos(path: &Path) -> io::Result<bool> {
     const LC_REEXPORT_DYLIB: u32 = 0x8000_001F;
     const LC_LAZY_LOAD_DYLIB: u32 = 0x20;
     const LC_LOAD_UPWARD_DYLIB: u32 = 0x8000_0023;
+    const LC_LOADFV_DYLIB: u32 = 0x8000_0026;
     const LC_SYMTAB: u32 = 0x2;
     const LC_DYLD_INFO: u32 = 0x22;
     const LC_DYLD_INFO_ONLY: u32 = 0x8000_0022;
@@ -310,7 +311,7 @@ pub fn retarget_tvos(path: &Path) -> io::Result<bool> {
                 min_iphoneos = Some(off);
             }
             LC_LOAD_DYLIB | LC_LOAD_WEAK_DYLIB | LC_REEXPORT_DYLIB | LC_LAZY_LOAD_DYLIB
-            | LC_LOAD_UPWARD_DYLIB
+            | LC_LOAD_UPWARD_DYLIB | LC_LOADFV_DYLIB
                 if size >= 24 =>
             {
                 // `dylib_command`: the install name sits at `name.offset` from the command's start,
@@ -517,4 +518,80 @@ pub fn entitlements_of(path: &Path) -> Option<Vec<u8>> {
         }
     }
     None
+}
+
+/// Post-retarget check, run on every staged Mach-O of a tvOS export before signing: the image
+/// must claim the tvOS platform (`LC_BUILD_VERSION` platform 3, or the legacy
+/// `LC_VERSION_MIN_TVOS`) and must not strongly load a framework tvOS does not ship. Anything
+/// else is an export error with a reason, never a package that installs and then dies on the TV.
+pub fn verify_tvos(path: &Path) -> io::Result<()> {
+    const LC_BUILD_VERSION: u32 = 0x32;
+    const LC_VERSION_MIN_TVOS: u32 = 0x2F;
+    const LC_LOAD_DYLIB: u32 = 0xC;
+    const LC_REEXPORT_DYLIB: u32 = 0x8000_001F;
+    const LC_LOAD_UPWARD_DYLIB: u32 = 0x8000_0023;
+    let bad = |why: &str| {
+        Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!("{}: {why}", path.display()),
+        ))
+    };
+    let f = fs::File::open(path)?;
+    let len = f.metadata()?.len();
+    let mut h = [0u8; 32];
+    if len < 32 || f.read_exact_at(&mut h, 0).is_err() {
+        return bad("not a thin 64-bit Mach-O");
+    }
+    if u32::from_le_bytes(h[0..4].try_into().unwrap()) != 0xFEED_FACF {
+        return bad("not a thin 64-bit Mach-O");
+    }
+    let ncmds = u32::from_le_bytes(h[16..20].try_into().unwrap()) as usize;
+    let sizeofcmds = u32::from_le_bytes(h[20..24].try_into().unwrap()) as usize;
+    if sizeofcmds == 0 || sizeofcmds > 8 << 20 || 32 + sizeofcmds as u64 > len {
+        return bad("load commands do not parse");
+    }
+    let mut cmds = vec![0u8; sizeofcmds];
+    f.read_exact_at(&mut cmds, 32)?;
+    let word = |off: usize| -> Option<u32> {
+        cmds.get(off..off + 4)
+            .map(|b| u32::from_le_bytes(b.try_into().unwrap()))
+    };
+    let mut platform_tvos = false;
+    let mut off = 0usize;
+    for _ in 0..ncmds {
+        let (Some(cmd), Some(size)) = (word(off), word(off + 4)) else {
+            return bad("load commands do not parse");
+        };
+        let size = size as usize;
+        if size < 8 || off + size > sizeofcmds {
+            return bad("load commands do not parse");
+        }
+        match cmd {
+            LC_BUILD_VERSION if size >= 24 => {
+                if word(off + 8) == Some(3) {
+                    platform_tvos = true;
+                } else {
+                    return bad("LC_BUILD_VERSION platform is not tvOS (3)");
+                }
+            }
+            LC_VERSION_MIN_TVOS => platform_tvos = true,
+            LC_LOAD_DYLIB | LC_REEXPORT_DYLIB | LC_LOAD_UPWARD_DYLIB if size >= 24 => {
+                let name_at = word(off + 8).map(|o| off + o as usize);
+                let install_name = name_at.and_then(|at| {
+                    let raw = cmds.get(at..off + size)?;
+                    let end = raw.iter().position(|&b| b == 0)?;
+                    std::str::from_utf8(&raw[..end]).ok()
+                });
+                if install_name.is_some_and(tvos_absent_framework) {
+                    return bad("strong load of a framework tvOS does not ship");
+                }
+            }
+            _ => {}
+        }
+        off += size;
+    }
+    if !platform_tvos {
+        return bad("no tvOS platform claim");
+    }
+    Ok(())
 }

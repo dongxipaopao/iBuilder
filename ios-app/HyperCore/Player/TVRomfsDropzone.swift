@@ -282,7 +282,8 @@ final class TVRomfsDropzoneServer {
             try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
             try? FileManager.default.removeItem(at: file)
             var attributes: [FileAttributeKey: Any] = [.posixPermissions: 0o600]
-            attributes[.protectionKey] = FileProtectionType.complete
+            // tvOS has no iPhone-style data protection; asking for it can fail the create.
+            if !DeviceCompat.isTV { attributes[.protectionKey] = FileProtectionType.complete }
             guard FileManager.default.createFile(atPath: file.path, contents: nil, attributes: attributes) else {
                 throw TVRomfsUploadFailure("Unable to create temporary upload storage.")
             }

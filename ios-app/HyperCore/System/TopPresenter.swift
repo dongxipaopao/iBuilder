@@ -71,7 +71,9 @@ enum TopPresenter {
 
     /// The system share sheet for files (the journal, an exported save).
     static func share(_ urls: [URL]) {
-        guard !urls.isEmpty else { return }
+        // UIActivityViewController does not exist on tvOS (weak import binds to zero: calling it
+        // vanishes the app). TV callers show the file path instead.
+        guard !urls.isEmpty, !DeviceCompat.isTV else { return }
         _ = presentWhenReady { host in
             let vc = UIActivityViewController(activityItems: urls, applicationActivities: nil)
             vc.popoverPresentationController?.sourceView = host.view

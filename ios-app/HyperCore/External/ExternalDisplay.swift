@@ -79,6 +79,7 @@ final class ExternalDisplay {
 
     /// The player screen is up: registers the scene offer (iOS 27) and, when a display is already connected, moves the picture to it.
     func begin(_ game: GameScreenController, wantsTV tv: Bool) {
+        if DeviceCompat.isTV { owner = game; wantTV = false; return }
         owner = game
         wantTV = tv
         if !tv { log("réglé sur Miroir : l'écran du téléphone reste l'image (iOS le duplique sur un écran)"); return }
@@ -142,6 +143,9 @@ final class ExternalDisplay {
     // MARK: The scene offer (iOS 27's accessory)
 
     private func register(_ vc: UIViewController) {
+        // On a TV this screen IS the display: there is no external-display scene to offer, and the
+        // role constant below does not exist on tvOS (weak-imported, it binds to zero).
+        if DeviceCompat.isTV { return }
         let register = NSSelectorFromString("registerSceneAccessory:")
         guard registration == nil, vc.responds(to: register), let accessoryClass = NSClassFromString("UISceneAccessory") else { return }
         let config = UISceneConfiguration(name: "ExternalDisplay", sessionRole: .windowExternalDisplayNonInteractive)
@@ -228,7 +232,9 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     func application(_ application: UIApplication, configurationForConnecting connectingSceneSession: UISceneSession,
                      options: UIScene.ConnectionOptions) -> UISceneConfiguration {
         let config = UISceneConfiguration(name: connectingSceneSession.configuration.name, sessionRole: connectingSceneSession.role)
-        if connectingSceneSession.role == .windowExternalDisplayNonInteractive {
+        // Never evaluate the external-display role on a TV: the constant is absent on tvOS and the
+        // weak import binds to zero. This runs before the first frame, ahead of any launch gate.
+        if !DeviceCompat.isTV, connectingSceneSession.role == .windowExternalDisplayNonInteractive {
             config.delegateClass = ExternalSceneDelegate.self
         }
         return config
