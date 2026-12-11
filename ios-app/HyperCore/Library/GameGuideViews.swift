@@ -242,7 +242,7 @@ struct GameGuideViewer: View {
                                     .frame(maxWidth: 640, alignment: .leading)
                                     .frame(maxWidth: .infinity)
                                     .padding(20)
-                                    .textSelection(.enabled)
+                                    .tvSafeTextSelectionEnabled()
                             }
                             .tag(0)
                         }

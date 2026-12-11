@@ -296,7 +296,7 @@ struct PlayerView: View {
         } message: {
             Text(Engine.quitAlertMessage)
         }
-        .statusBarHidden()
+        .tvSafeStatusBarHidden()
         .persistentSystemOverlays(.hidden)
     }
 
@@ -471,7 +471,7 @@ struct PlayerView: View {
             .background(Theme.sheet.ignoresSafeArea())
             .preferredColorScheme(.dark)
             .navigationTitle("Amiibo")
-            .navigationBarTitleDisplayMode(.inline)
+            .tvSafeNavigationBarTitleDisplayModeInline()
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Fermer") { amiiboSheet = false }

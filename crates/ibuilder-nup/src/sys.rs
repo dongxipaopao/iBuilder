@@ -70,6 +70,13 @@ fn important_usage_bytes(path: &Path) -> Option<i64> {
         if url.is_null() {
             return None;
         }
+        // tvOS does not ship this key: the tvOS export weak-imports it, so it binds to zero
+        // there. Passing a null key to CFURLCopyResourcePropertyForKey would crash; the
+        // caller falls back to statvfs, which tvOS answers fine.
+        if kCFURLVolumeAvailableCapacityForImportantUsageKey.is_null() {
+            CFRelease(url);
+            return None;
+        }
         let mut value: *const c_void = std::ptr::null();
         let mut err: *const c_void = std::ptr::null();
         let ok = CFURLCopyResourcePropertyForKey(

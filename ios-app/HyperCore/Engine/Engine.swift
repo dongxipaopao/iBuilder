@@ -324,6 +324,9 @@ enum Engine {
     /// Whether this flag word asks for MetalFX's present scaler.  It is the condition of the run's
     /// present path: A1 keeps the drawable `framebufferOnly`, A2 needs it readable.
     static func metalFXActive(word: UInt32, gameID: String? = nil) -> Bool {
+        // MetalFX does not exist on tvOS: never ask the host for its present scaler there,
+        // whatever the game's settings or flags say.
+        if DeviceCompat.isTV { return false }
         if let gid = gameID, !gid.isEmpty {
             if let up = GameSettingsFile.effective(gid, "upscaler")?.value {
                 return up.hasPrefix("metalfx_")

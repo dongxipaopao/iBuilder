@@ -178,6 +178,9 @@ final class GameScreenController: UIViewController {
     // MARK: The touch gamepad
 
     private func tryMakePad() {
+        // No touch pad on a TV (no touchscreen; it would cover the picture and steal focus).
+        // Input there is the game controller / Siri Remote, handled by the host.
+        if DeviceCompat.isTV { padTimer?.invalidate(); padTimer = nil; return }
         if onDisplay, !syncedTVToHost,
            "dm_front_set_layer".withCString({ ibuilder_host_symbol($0) }) != nil {
             ExternalDisplay.shared.syncHostAttachment()

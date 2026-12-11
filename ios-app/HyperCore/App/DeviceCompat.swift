@@ -186,3 +186,19 @@ struct CompatBanner: View {
         .accessibilityIdentifier(id)
     }
 }
+
+/// TV-safe forms of SwiftUI modifiers that do not exist on tvOS. The exported player is an
+/// iOS-built binary: the tvOS retarget weak-imports every system symbol, so a missing modifier
+/// binds to zero and evaluating it jumps to address 0 (flash to the TV home screen, no error).
+/// On a TV these return the content untouched; on iOS they apply exactly as before.
+extension View {
+    @ViewBuilder func tvSafeStatusBarHidden() -> some View {
+        if DeviceCompat.isTV { self } else { self.statusBarHidden() }
+    }
+    @ViewBuilder func tvSafeNavigationBarTitleDisplayModeInline() -> some View {
+        if DeviceCompat.isTV { self } else { self.navigationBarTitleDisplayMode(.inline) }
+    }
+    @ViewBuilder func tvSafeTextSelectionEnabled() -> some View {
+        if DeviceCompat.isTV { self } else { self.textSelection(.enabled) }
+    }
+}

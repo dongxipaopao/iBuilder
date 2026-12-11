@@ -356,6 +356,9 @@ final class ShaderPrep: ObservableObject {
 
     /// `scope` nil: « Début du jeu » when the game has a list of what the first minutes need, else everything (the plan is read first when it was not).
     func enqueue(_ id: String, name: String, scope: Scope? = nil) {
+        // A player (above all on a TV) never prepares shaders: it would fight the game boot
+        // for memory and heat. The plan stays readable; enqueueing is the builder app's job.
+        guard !ExportedGame.isPlayer else { return }
         let key = id.uppercased()
         guard !isQueued(key) else { return }
         let resolvedScope: Scope

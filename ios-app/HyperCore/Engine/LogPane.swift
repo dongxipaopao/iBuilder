@@ -81,7 +81,7 @@ struct LogPane: View {
                 (text.isEmpty ? Text("vide") : Text(verbatim: tail(text)))
                     .font(.system(size: 10, design: .monospaced))
                     .foregroundStyle(text.isEmpty ? Theme.dim : Theme.muted)
-                    .textSelection(.enabled)
+                    .tvSafeTextSelectionEnabled()
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(8)
             }

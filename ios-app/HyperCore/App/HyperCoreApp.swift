@@ -77,37 +77,37 @@ struct HyperCoreApp: App {
             // DirectArchive: the keys the in-place RomFS mounts decrypt with, before any build or boot.
             Engine.loadDirectKeys(reason: "lancement")
         }),
-        ("engine", {
+        ("slotgames-install", {
             // The game the IPA carries (SlotGames/): copied into Documents/games/ once, never over a
             // title id that is already there.  Before the library scans, so it appears on first paint.
             SlotGames.install()
         }),
-        ("slotgames", {
+        ("exported-game-install", {
             // An exported IPA (docs/EXPORT-LIVECONTAINER.md): this bundle carries one game; its files go into Documents once.
             ExportedGame.installIfNeeded()
         }),
-        ("exported-game", {
+        ("flagdoctor-shaderprep", {
             // « Médecin automatique »: a search the app was killed in the middle of gets the player's settings back before anything reads them.
             FlagDoctor.shared.restoreAtLaunch()
             // « Préparer les shaders »: the compile function for the Rust core, and the queue the last session left.
             ShaderPrep.shared.launch()
         }),
-        ("shader-prep", {
+        ("purge-imports", {
             // Before anything else: a crash or a Jetsam kill can leave tens of gigabytes in tmp/import
             // or Inbox, and the first thing the user needs after that is the space back.
             _ = TemporaryImportCleanup.purgeStaleImports()
         }),
-        ("purge", {
+        ("compat-log", {
             // Can this device run the games (iOS 26, Metal 4), and what to say about it: the log, Documents/.diag/device.txt, the Library's banner.
             DeviceCompat.logOnce()
         }),
-        ("compat", {
+        ("journal-context", {
             // The decisions journal (« Pourquoi ? »): one line naming this app's version and this device, so a shared journal says where it comes from.
             _ = Engine.documents.path.withCString { d in
                 HostSurfaceProbe.appVersion.withCString { a in DeviceCompat.hardwareModel().withCString { m in ibuilder_set_journal_context(d, a, m) } }
             }
         }),
-        ("journal", {
+        ("memory-observer", {
             // Trim DirectArchive cache under memory pressure so Jetsam doesn't kill an active session.
             NotificationCenter.default.addObserver(
                 forName: UIApplication.didReceiveMemoryWarningNotification,

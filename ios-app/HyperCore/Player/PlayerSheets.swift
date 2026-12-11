@@ -73,7 +73,17 @@ struct PlayerSavesSheet: View {
         .background(Theme.sheet.ignoresSafeArea())
         .preferredColorScheme(.dark)
         .onAppear(perform: reload)
-        .sheet(item: $shareURL) { ShareSheet(url: $0) }
+        .sheet(item: $shareURL) { url in
+            // UIActivityViewController does not exist on tvOS (weak import binds to zero).
+            if DeviceCompat.isTV {
+                VStack(spacing: 12) {
+                    Text(verbatim: url.lastPathComponent).font(Theme.body(16, .semibold))
+                    Text(verbatim: url.path).font(Theme.body(13)).foregroundStyle(Theme.muted)
+                }.padding(Theme.inset)
+            } else {
+                ShareSheet(url: url)
+            }
+        }
         .alert("Restaurer cette sauvegarde ?", isPresented: Binding(get: { restoring != nil }, set: { if !$0 { restoring = nil } }), presenting: restoring) { snap in
             Button("Restaurer") { message = Saves.restore(snap).message; reload() }
             Button("Annuler", role: .cancel) {}
@@ -173,6 +183,16 @@ struct PlayerDiagnosticsSheet: View {
         }
         .background(Theme.sheet.ignoresSafeArea())
         .preferredColorScheme(.dark)
-        .sheet(item: $shareURL) { ShareSheet(url: $0) }
+        .sheet(item: $shareURL) { url in
+            // UIActivityViewController does not exist on tvOS (weak import binds to zero).
+            if DeviceCompat.isTV {
+                VStack(spacing: 12) {
+                    Text(verbatim: url.lastPathComponent).font(Theme.body(16, .semibold))
+                    Text(verbatim: url.path).font(Theme.body(13)).foregroundStyle(Theme.muted)
+                }.padding(Theme.inset)
+            } else {
+                ShareSheet(url: url)
+            }
+        }
     }
 }
