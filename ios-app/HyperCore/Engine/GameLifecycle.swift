@@ -82,7 +82,10 @@ final class GameLifecycle {
         let app = UIApplication.shared
         var task = UIBackgroundTaskIdentifier.invalid
         let end = { if task != .invalid { app.endBackgroundTask(task); task = .invalid } }
-        task = app.beginBackgroundTask(withName: "game save", expirationHandler: end)
+        // tvOS has no background-task grace of this form: flush directly there.
+        if !DeviceCompat.isTV {
+            task = app.beginBackgroundTask(withName: "game save", expirationHandler: end)
+        }
         DispatchQueue.global(qos: .utility).async {
             // a Quit may have torn the host down since the block was queued: its pointer is not called any more
             if ibuilder_host_torn_down() == 0, flush(20_000) == 0 { RunJournal.app("cycle de vie du jeu : la sauvegarde n'est pas partie avant la suspension") }

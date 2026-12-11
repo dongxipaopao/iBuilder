@@ -48,7 +48,8 @@ final class DynamicScaleGovernor {
 
     static func wants120Hz() -> Bool {
         let maxHz = screenMaxHz()
-        guard maxHz >= 120, !ProcessInfo.processInfo.isLowPowerModeEnabled else { return false }
+        // No low-power mode on a TV (and no 120 Hz output): never evaluate the property there.
+        guard !DeviceCompat.isTV, maxHz >= 120, !ProcessInfo.processInfo.isLowPowerModeEnabled else { return false }
         if let link = getenv("DM_PRESENT_LINK").map({ String(cString: $0) }), link == "0" || link == "1" {
             return false
         }

@@ -26,6 +26,15 @@ enum LaunchBreadcrumb {
         return (stage.isEmpty || stage == "home") ? nil : stage
     }()
 
+    /// Play-path stages (`play-tap` … `play-run-chain`, then `play-chain-returned-<rc>`):
+    /// a tap on Play that vanishes to the TV home screen leaves the last stage for the next
+    /// launch's home banner. TV only — iOS behaviour is unchanged. The first presented frame
+    /// marks `home` again (`BootOverlay`), so a game that ran leaves no stale warning.
+    static func markPlay(_ stage: String) {
+        guard DeviceCompat.isTV else { return }
+        mark(stage)
+    }
+
     static func mark(_ stage: String) {
         UserDefaults.standard.set(stage, forKey: defaultsKey)
         UserDefaults.standard.synchronize()

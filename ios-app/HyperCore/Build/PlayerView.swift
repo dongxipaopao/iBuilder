@@ -25,6 +25,10 @@ struct GameView: UIViewRepresentable {
     /// pad on this screen, or on an external display's window.
     static func makeMetalView() -> GameMetalView {
         let view = GameMetalView(frame: .zero, device: MTLCreateSystemDefaultDevice())
+        // A TV's own screen is 1920x1080pt at scale 2: uncapped the drawable is 3840x2160
+        // (33 MB a buffer, a pooled set ~100 MB) inside tvOS's ~2 GB per-app footprint cap,
+        // which the guest's ~2 GB alias commit already presses. 1080p is the game's picture.
+        if DeviceCompat.isTV { view.maxPixelWidth = 1920 }
         view.colorPixelFormat = .bgra8Unorm
         // A1 writes the scaler's output into a private `mfxOutTex` and draws it 1:1 into the drawable,
         // so the drawable is only a render target and stays framebuffer-only (cheaper, and nothing can
@@ -297,7 +301,7 @@ struct PlayerView: View {
             Text(Engine.quitAlertMessage)
         }
         .tvSafeStatusBarHidden()
-        .persistentSystemOverlays(.hidden)
+        .tvSafePersistentSystemOverlaysHidden()
     }
 
     private func openGuide() {

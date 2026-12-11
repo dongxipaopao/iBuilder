@@ -198,6 +198,12 @@ extension View {
     @ViewBuilder func tvSafeNavigationBarTitleDisplayModeInline() -> some View {
         if DeviceCompat.isTV { self } else { self.navigationBarTitleDisplayMode(.inline) }
     }
+    /// `.persistentSystemOverlays` (the Home-indicator overlay) has no tvOS form: the symbol
+    /// weak-imports to zero in a tvOS export and evaluating it in a body jumps to address 0 —
+    /// the player cover died on tap before any boot code ran. On a TV the view is returned as-is.
+    @ViewBuilder func tvSafePersistentSystemOverlaysHidden() -> some View {
+        if DeviceCompat.isTV { self } else { self.persistentSystemOverlays(.hidden) }
+    }
     @ViewBuilder func tvSafeTextSelectionEnabled() -> some View {
         if DeviceCompat.isTV { self } else { self.textSelection(.enabled) }
     }

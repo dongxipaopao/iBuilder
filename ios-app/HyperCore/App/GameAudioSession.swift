@@ -33,9 +33,14 @@ enum GameAudioSession {
         do {
             try session.setCategory(.playback, mode: .default, options: mix ? [.mixWithOthers] : [])
         } catch { problems += " [ROUGE] catégorie : \(error.localizedDescription)" }
-        try? session.setPreferredSampleRate(48_000)
-        do { try session.setPreferredIOBufferDuration(0.005) }
-        catch { problems += " [ROUGE] durée du tampon E/S : \(error.localizedDescription)" }
+        // tvOS: only the category + activation are certain there; the preferred-rate/buffer
+        // selectors are iPhone tuning (the TV's HDMI output picks its own) and an absent
+        // selector would take the whole app down on the Play tap.
+        if !DeviceCompat.isTV {
+            try? session.setPreferredSampleRate(48_000)
+            do { try session.setPreferredIOBufferDuration(0.005) }
+            catch { problems += " [ROUGE] durée du tampon E/S : \(error.localizedDescription)" }
+        }
         do { try session.setActive(true) }
         catch { problems += " [ROUGE] activation : \(error.localizedDescription)" }
         let line = String(format: "session audio : %.0f Hz, tampon E/S %.2f ms (demandé : 5 ms), %d canal(aux) de sortie, mélange %@%@",

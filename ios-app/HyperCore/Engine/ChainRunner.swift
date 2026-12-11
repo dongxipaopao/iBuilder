@@ -272,7 +272,7 @@ final class ChainRunner: ObservableObject {
             "boot_seconds=0",
             "boot_after_build=0",
             "keep_exefs=0",
-            "boot_floor_mib=2500",
+            "boot_floor_mib=\(DeviceCompat.isTV ? 0 : 2500)",
         ]
         let info = buildInfo
         lines.append("app_build=\(info["app_build"] ?? "dev")")
@@ -642,8 +642,10 @@ final class ChainRunner: ObservableObject {
         playGame = game
         playFailure = nil
         stageText = String(localized: "démarrage du jeu…")
+        LaunchBreadcrumb.markPlay("play-chain")
         // A fresh launch can go straight to a boot: the RomFS mounts need the keys before it.
         Engine.loadDirectKeys(reason: "jeu")
+        LaunchBreadcrumb.markPlay("play-keys")
         let word = game?.flags ?? 0
         playWord = word
         // The two numbers the run is judged on, journalled while the game draws.
@@ -660,6 +662,7 @@ final class ChainRunner: ObservableObject {
                 self.running = false
                 return
             }
+            LaunchBreadcrumb.markPlay("play-layer-attached")
             await self.bootNow()
         }
     }
@@ -818,6 +821,7 @@ final class ChainRunner: ObservableObject {
     }
 
     private func bootNow() async {
+        LaunchBreadcrumb.markPlay("play-boot-now")
         // the engine's switches are written below: no shader-preparation worker may be reading the environment meanwhile
         guard await ShaderPrep.shared.quiesceForEnvironmentChange() else {
             PerfMeter.shared.stop()
@@ -879,8 +883,10 @@ final class ChainRunner: ObservableObject {
         // The interrupted-run marker: a game killed while it plays (Jetsam, the watchdog) is read at the next launch (`RunJournal.previousRun`);
         // without it that launch saw no run at all, and the flag doctor's test boot and the engine host on trial had no verdict.
         RunJournal.begin(game: lastRunGameID, bootOnly: true)
+        LaunchBreadcrumb.markPlay("play-run-chain")
         Task.detached(priority: .userInitiated) {
             let rc = gameapp_run_chain()
+            LaunchBreadcrumb.markPlay("play-chain-returned-\(rc)")
             await MainActor.run {
                 // the chain came back, so this process was not killed: the marker goes even on a path of the chain that left it
                 if RunJournal.running { RunJournal.finish() }
