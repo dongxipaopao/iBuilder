@@ -200,7 +200,7 @@ struct CapsuleButton: View {
             .overlay(Capsule().strokeBorder(kind == .primary ? Color.clear : Color.white.opacity(0.12)))
             .opacity(enabled ? 1 : 0.45)
         }
-        .buttonStyle(.plain)
+        .tvPlayerButtonStyle()
         .disabled(!enabled)
     }
 
@@ -232,7 +232,7 @@ struct RoundIconButton: View {
                 .background(Circle().fill(filled ? Theme.accent : Theme.surface.opacity(0.75)))
                 .overlay(Circle().strokeBorder(Theme.edge))
         }
-        .buttonStyle(.plain)
+        .tvPlayerButtonStyle()
         .accessibilityLabel(label)
     }
 }
@@ -398,8 +398,8 @@ struct InfoHintButton: View {
                 .frame(width: 24, height: 24)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .sheet(isPresented: $open) {
+        .tvPlayerButtonStyle()
+        .tvPlayerPanel(isPresented: $open) {
             VStack(alignment: .leading, spacing: 14) {
                 HStack(spacing: 10) {
                     Image(systemName: "info.circle.fill")
@@ -417,13 +417,13 @@ struct InfoHintButton: View {
                             .frame(width: 28, height: 28)
                             .background(Circle().fill(Theme.raised))
                     }
-                    .buttonStyle(.plain)
+                    .tvPlayerButtonStyle()
                     .accessibilityLabel("Fermer")
                 }
 
                 ScrollView {
                     message
-                        .font(Theme.body(14))
+                        .font(Theme.body(TVLayout.size(14, tv: 21)))
                         .foregroundStyle(Theme.text.opacity(0.88))
                         .lineSpacing(3)
                         .fixedSize(horizontal: false, vertical: true)
@@ -431,17 +431,16 @@ struct InfoHintButton: View {
                 }
                 .scrollIndicators(.hidden)
 
-                CapsuleButton(title: "Compris", height: 42, font: 14) {
+                CapsuleButton(title: "Compris", height: TVLayout.size(42, tv: 68), font: TVLayout.size(14, tv: 21)) {
                     open = false
                 }
             }
-            .padding(20)
+            .tvPanelContent()
             .background(Theme.sheet.ignoresSafeArea())
             .preferredColorScheme(.dark)
             .environment(\.gameAccent, gameAccent)
             .environment(\.gameOnAccent, gameOnAccent)
-            .presentationDetents([.fraction(0.36), .medium])
-            .presentationDragIndicator(.visible)
+            .tvSafeSheetChrome()
         }
     }
 }

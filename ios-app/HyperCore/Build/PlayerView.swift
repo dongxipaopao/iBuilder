@@ -138,7 +138,7 @@ struct PlayerView: View {
                                     .overlay(Capsule().strokeBorder(Theme.line))
                                     .opacity(0.62)
                             }
-                            .buttonStyle(.plain)
+                            .tvPlayerButtonStyle()
                             .accessibilityIdentifier("player-drawer-trigger")
                             .padding(.top, max(6, geo.safeAreaInsets.top))
                             Spacer()
@@ -277,7 +277,7 @@ struct PlayerView: View {
         .onDisappear {
             gamepad.stop()
         }
-        .sheet(isPresented: $amiiboSheet) { amiiboSheetBody }
+        .tvPlayerPanel(isPresented: $amiiboSheet) { amiiboSheetBody }
         .onReceive(NotificationCenter.default.publisher(for: Notification.Name("GameAppAmiiboRequested"))) { _ in
             refreshAmiiboState()
             amiiboSheet = true
@@ -710,7 +710,7 @@ private struct PlayerGameBarOverlay: View {
                 .padding(.vertical, 4)
                 .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.error.opacity(0.14)))
             }
-            .buttonStyle(.plain)
+            .tvPlayerButtonStyle()
 
             Button(action: onClose) {
                 Image(systemName: "xmark")
@@ -719,7 +719,7 @@ private struct PlayerGameBarOverlay: View {
                     .frame(width: 26, height: 26)
                     .background(Circle().fill(Theme.raised))
             }
-            .buttonStyle(.plain)
+            .tvPlayerButtonStyle()
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 6)
@@ -732,9 +732,9 @@ private struct PlayerGameBarOverlay: View {
         Button(action: action) {
             VStack(spacing: 1) {
                 Image(systemName: symbol)
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(.system(size: TVLayout.size(12, tv: 22), weight: .semibold))
                 Text(label)
-                    .font(Theme.body(9, .semibold))
+                    .font(Theme.body(TVLayout.size(9, tv: 16), .semibold))
             }
             .foregroundStyle(active ? Theme.accent : Theme.text.opacity(0.84))
             .padding(.horizontal, 8)
@@ -748,11 +748,11 @@ private struct PlayerGameBarOverlay: View {
                     )
             )
         }
-        .buttonStyle(.plain)
+        .tvPlayerButtonStyle()
     }
 
     private func popoverCard(for tab: PopoverTab) -> some View {
-        let maxW = min(430, max(280, size.width - 28))
+        let maxW = DeviceCompat.isTV ? min(980, max(280, size.width - 120)) : min(430, max(280, size.width - 28))
         let maxH = max(180, size.height - safeInsets.top - safeInsets.bottom - 88)
         return ScrollView(.vertical) {
             VStack(alignment: .leading, spacing: 11) {
@@ -765,7 +765,7 @@ private struct PlayerGameBarOverlay: View {
                     profilePopoverBody
                 }
             }
-            .padding(14)
+            .padding(TVLayout.size(14, tv: 28))
         }
         .scrollIndicators(.hidden)
         .frame(maxWidth: maxW)
@@ -991,7 +991,7 @@ private struct PlayerGameBarOverlay: View {
             .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Theme.raised))
             .overlay(focusRing(for: .amiibo))
         }
-        .buttonStyle(.plain)
+        .tvPlayerButtonStyle()
     }
 
     @ViewBuilder
@@ -1045,7 +1045,7 @@ private struct PlayerGameBarOverlay: View {
                                 .background(Capsule().fill(on ? Theme.accent : Theme.raised))
                                 .overlay(focusRing(for: .preset(idx), capsule: true))
                         }
-                        .buttonStyle(.plain)
+                        .tvPlayerButtonStyle()
                     }
                 }
                 if !customProfiles.isEmpty {
@@ -1063,7 +1063,7 @@ private struct PlayerGameBarOverlay: View {
                                         .padding(.horizontal, 10).frame(height: 28)
                                         .background(Capsule().fill(Theme.raised))
                                 }
-                                .buttonStyle(.plain)
+                                .tvPlayerButtonStyle()
                             }
                         }
                     }
@@ -1099,7 +1099,7 @@ private struct PlayerGameBarOverlay: View {
                         .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Theme.accent.opacity(0.14)))
                         .overlay(focusRing(for: .applyAndQuit))
                     }
-                    .buttonStyle(.plain)
+                    .tvPlayerButtonStyle()
                     .accessibilityIdentifier("player-apply-and-quit")
                 }
             }
@@ -1127,7 +1127,7 @@ private struct PlayerGameBarOverlay: View {
             .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Theme.raised))
             .overlay(focusRing(for: .saveCheckpoint))
         }
-        .buttonStyle(.plain)
+        .tvPlayerButtonStyle()
         .disabled(savingCheckpoint)
         .accessibilityIdentifier("player-save-checkpoint")
     }
@@ -1266,7 +1266,7 @@ private struct PlayerGameBarOverlay: View {
                         .frame(height: 26)
                         .background(Capsule().fill(on ? Theme.accent : Color.clear))
                 }
-                .buttonStyle(.plain)
+                .tvPlayerButtonStyle()
             }
         }
         .padding(2)

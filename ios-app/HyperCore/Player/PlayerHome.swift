@@ -117,9 +117,9 @@ struct PlayerHome: View {
                 let palette = CoverPalette.forItem(name: game.name, iconData: game.icon)
                 cinemaBackdrop(game: game, palette: palette)
                 ScrollView {
-                    VStack(spacing: 18) {
+                    VStack(spacing: TVLayout.size(18, tv: 30)) {
                         CoverView(name: game.name, icon: game.icon, radius: 34, initialsSize: 72)
-                            .frame(width: 204, height: 204)
+                            .frame(width: TVLayout.size(204, tv: 300), height: TVLayout.size(204, tv: 300))
                             .overlay(RoundedRectangle(cornerRadius: 34, style: .continuous).strokeBorder(palette.primary.opacity(0.45), lineWidth: 1.5))
                             .shadow(color: palette.glow.opacity(0.75), radius: 28, y: 16)
                             .padding(.top, 38)
@@ -127,7 +127,7 @@ struct PlayerHome: View {
 
                         VStack(spacing: 8) {
                             Text(game.name)
-                                .font(Theme.display(28, .bold))
+                                .font(Theme.display(TVLayout.size(28, tv: 46), .bold))
                                 .foregroundStyle(.white)
                                 .multilineTextAlignment(.center)
                                 .lineLimit(3)
@@ -161,16 +161,16 @@ struct PlayerHome: View {
                         VStack(spacing: 8) {
                             Button { play(game) } label: {
                                 Label(chain.running ? "En cours…" : "Jouer", systemImage: "play.fill")
-                                    .font(Theme.display(19, .bold))
+                                    .font(Theme.display(TVLayout.size(19, tv: 28), .bold))
                                     .foregroundStyle(canPlay ? palette.onPrimary : Theme.dim)
                                     .frame(maxWidth: .infinity)
-                                    .frame(height: 58)
+                                    .frame(height: TVLayout.size(58, tv: 88))
                                     .background(
                                         Capsule().fill(canPlay ? palette.primary : Theme.raised)
                                     )
                                     .shadow(color: (shaderPack.ready && gameFilesReady) ? palette.glow.opacity(0.6) : .clear, radius: 16, y: 6)
                             }
-                            .buttonStyle(.plain)
+                            .tvPlayerButtonStyle()
                             .disabled(!canPlay)
                             .accessibilityIdentifier("primary-action")
 
@@ -182,7 +182,7 @@ struct PlayerHome: View {
                             }
                         }
 
-                        HStack(spacing: 10) {
+                        HStack(spacing: TVLayout.size(10, tv: 24)) {
                             glassTile("Sauvegardes", symbol: "clock.arrow.circlepath", line: Text(copiesLine), id: "player-saves") { panel = .saves }
                             glassTile("Réglages", symbol: "slider.horizontal.3", line: Text(settingsLine), id: "player-settings") { panel = .settings }
                             glassTile("Diagnostic", symbol: "waveform.path.ecg", line: Text("Moteur & espace"), id: "player-diagnostics") { panel = .diagnostics }
@@ -201,7 +201,7 @@ struct PlayerHome: View {
                                 .background(Capsule().fill(.ultraThinMaterial))
                                 .overlay(Capsule().strokeBorder(Theme.line))
                             }
-                            .buttonStyle(.plain)
+                            .tvPlayerButtonStyle()
                             .accessibilityIdentifier("player-guide")
                         }
 
@@ -217,7 +217,7 @@ struct PlayerHome: View {
                             .background(Capsule().fill(.ultraThinMaterial))
                             .overlay(Capsule().strokeBorder(Theme.line))
                         }
-                        .buttonStyle(.plain)
+                        .tvPlayerButtonStyle()
                         .accessibilityIdentifier("player-logs")
 
                         if let logsMessage {
@@ -225,9 +225,9 @@ struct PlayerHome: View {
                         }
                         Text("Fait avec iBuilderNX").font(Theme.body(12)).foregroundStyle(Theme.dim).padding(.top, 4)
                     }
-                    .padding(.horizontal, Theme.inset)
-                    .padding(.bottom, 28)
-                    .frame(maxWidth: 520)
+                    .padding(.horizontal, TVLayout.horizontalInset)
+                    .padding(.bottom, TVLayout.size(28, tv: 56))
+                    .frame(maxWidth: TVLayout.contentWidth)
                     .frame(maxWidth: .infinity)
                 }
                 .scrollIndicators(.hidden)
@@ -257,14 +257,14 @@ struct PlayerHome: View {
         .onChange(of: shaderPack.ready) { _, ready in
             if ready, let g = game { prep.refreshPlan(g.id, force: true) }
         }
-        .sheet(item: $panel, onDismiss: refresh) { p in
+        .tvPlayerPanel(item: $panel, onDismiss: refresh) { p in
             switch p {
             case .saves: PlayerSavesSheet(game: game)
             case .settings: PlayerSettingsSheet(game: game)
             case .diagnostics: PlayerDiagnosticsSheet(game: game).environmentObject(chain)
             }
         }
-        .sheet(item: $shareURL) { url in
+        .tvPlayerPanel(item: $shareURL) { url in
             if ExportedGame.isTVPlayer {
                 // No share sheet on tvOS (`UIActivityViewController` weak-imports to zero).
                 Text(verbatim: url.path).font(Theme.body(13)).padding(24)
@@ -392,7 +392,7 @@ struct PlayerHome: View {
                         }
                         .font(Theme.display(12, .bold))
                         .foregroundStyle(palette.primary)
-                        .buttonStyle(.plain)
+                        .tvPlayerButtonStyle()
                     } else if let p = plan {
                         Button("Préparer") {
                             prep.enqueue(game.id, name: game.name, scope: prep.defaultScope(p))
@@ -402,7 +402,7 @@ struct PlayerHome: View {
                         .padding(.horizontal, 10)
                         .padding(.vertical, 5)
                         .background(Capsule().fill(palette.primary))
-                        .buttonStyle(.plain)
+                        .tvPlayerButtonStyle()
                     }
                 }
             }
@@ -423,21 +423,21 @@ struct PlayerHome: View {
         Button(action: action) {
             VStack(alignment: .leading, spacing: 5) {
                 Image(systemName: symbol)
-                    .font(.system(size: 15, weight: .semibold))
+                    .font(.system(size: TVLayout.size(15, tv: 26), weight: .semibold))
                     .foregroundStyle(Theme.text)
                 Text(head)
-                    .font(Theme.body(13, .semibold))
+                    .font(Theme.body(TVLayout.size(13, tv: 22), .semibold))
                     .foregroundStyle(Theme.text)
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
                 line
-                    .font(Theme.body(10))
+                    .font(Theme.body(TVLayout.size(10, tv: 17)))
                     .foregroundStyle(Theme.muted)
                     .lineLimit(2)
                     .multilineTextAlignment(.leading)
             }
             .padding(12)
-            .frame(maxWidth: .infinity, minHeight: 86, alignment: .topLeading)
+            .frame(maxWidth: .infinity, minHeight: TVLayout.size(86, tv: 150), alignment: .topLeading)
             .background(
                 RoundedRectangle(cornerRadius: 18, style: .continuous)
                     .fill(.ultraThinMaterial)
@@ -445,7 +445,7 @@ struct PlayerHome: View {
                     .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Theme.line))
             )
         }
-        .buttonStyle(.plain)
+        .tvPlayerButtonStyle()
         .accessibilityIdentifier(id)
     }
 
@@ -566,7 +566,7 @@ struct PlayerHome: View {
                                         .padding(.vertical, 5)
                                         .background(Capsule().fill(palette.bright))
                                 }
-                                .buttonStyle(.plain)
+                                .tvPlayerButtonStyle()
                                 .disabled(copyingFile)
                             }
                         }
@@ -606,7 +606,7 @@ struct PlayerHome: View {
                         .frame(height: 42)
                         .background(Capsule().fill(palette.bright))
                     }
-                    .buttonStyle(.plain)
+                    .tvPlayerButtonStyle()
                     .disabled(copyingFile)
                 }
 
@@ -625,7 +625,7 @@ struct PlayerHome: View {
                         .background(Capsule().fill(Theme.raised))
                         .overlay(Capsule().strokeBorder(Theme.edge))
                     }
-                    .buttonStyle(.plain)
+                    .tvPlayerButtonStyle()
                     .disabled(copyingFile)
                 }
             }
@@ -669,7 +669,7 @@ struct PlayerHome: View {
             ForEach(Array(steps.enumerated()), id: \.offset) { i, step in
                 HStack(spacing: 8) {
                     Image(systemName: step.done ? "checkmark.circle.fill" : "\(i + 1).circle")
-                        .font(.system(size: 15, weight: .semibold))
+                        .font(.system(size: TVLayout.size(15, tv: 26), weight: .semibold))
                         .foregroundStyle(step.done ? Theme.ok : Theme.warn)
                     Text(step.name)
                         .font(.hyper(13, .semibold))
@@ -762,7 +762,7 @@ struct PlayerHome: View {
                 .background(Capsule().fill(palette.bright))
                 .opacity(copyingFile ? 0.45 : 1)
             }
-            .buttonStyle(.plain)
+            .tvPlayerButtonStyle()
             .disabled(copyingFile)
         }
         .padding(14)

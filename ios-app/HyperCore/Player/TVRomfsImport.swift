@@ -471,7 +471,7 @@ struct TVRomfsImportView: View {
                             .padding(.horizontal, 22)
                             .padding(.vertical, 10)
                     }
-                    .buttonStyle(.plain)
+                    .tvPlayerButtonStyle()
                     .modifier(TVImportButtonChrome(fill: Theme.raised, foreground: Theme.text))
                 } else {
                     Button { model.startWebDAV(form) } label: {
@@ -480,7 +480,7 @@ struct TVRomfsImportView: View {
                             .padding(.horizontal, 22)
                             .padding(.vertical, 10)
                     }
-                    .buttonStyle(.plain)
+                    .tvPlayerButtonStyle()
                     .modifier(TVImportButtonChrome(fill: Theme.deepAccent, foreground: Theme.onAccent))
                     .disabled(model.busy || model.phase == .done)
                 }
@@ -515,7 +515,7 @@ struct TVRomfsImportView: View {
                                 .padding(.horizontal, 26)
                                 .padding(.vertical, 12)
                         }
-                        .buttonStyle(.plain)
+                        .tvPlayerButtonStyle()
                         .modifier(TVImportButtonChrome(fill: Theme.deepAccent, foreground: Theme.onAccent))
                         .focused($playFocused)
                     }
@@ -525,7 +525,7 @@ struct TVRomfsImportView: View {
                             .padding(.horizontal, 26)
                             .padding(.vertical, 12)
                     }
-                    .buttonStyle(.plain)
+                    .tvPlayerButtonStyle()
                     .modifier(TVImportButtonChrome(fill: Theme.raised, foreground: Theme.text))
                 }
             }
