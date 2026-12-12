@@ -1,0 +1,203 @@
+import Foundation
+import Compression
+
+/// The tvOS home-screen icon, as a real layered catalog.
+///
+/// tvOS reads `CFBundleIcons.CFBundlePrimaryIcon` as the name of an image
+/// stack inside `Assets.car` ("App Icon - Small"); a loose PNG beside it is
+/// ignored and the home screen shows the white placeholder tile (installers
+/// still show the square icon, which is how this went unnoticed). There is
+/// no actool on the phone, so CI compiles a placeholder brandassets catalog
+/// (`scripts/make-tv-icon-template.swift`) into the app as
+/// `TVIconTemplate.bin`, and at export time this rewrites the pixel payload
+/// of every layer / Top Shelf / flattened rendition with the game's cover
+/// and rebuilds the BOMStore container around the resized blocks.
+///
+/// Payloads are written as Deepmap2 "lossless" (method 3): a dmp2 header
+/// plus LZFSE segments of raw BGRA, which is the same family actool emits
+/// (method 2, predictor + LZFSE) with the predictor step skipped. The
+/// flattened rendition keeps its CELM compression id 4 (plain LZFSE of the
+/// raw pixels). Radiosity renditions are left as the template's muted
+/// placeholder: they only tint the focus glow.
+enum TVIconCar {
+    /// `render(width, height)` returns tightly packed BGRA pixels
+    /// (premultiplied, alpha last), `width * height * 4` bytes.
+    static func make(template: Data, render: (Int, Int) -> Data?) -> Data? {
+        let bytes = [UInt8](template)
+        guard bytes.count > 32, String(bytes: bytes[0..<8], encoding: .ascii) == "BOMStore" else { return nil }
+        func be32(_ at: Int) -> Int {
+            Int(bytes[at]) << 24 | Int(bytes[at + 1]) << 16 | Int(bytes[at + 2]) << 8 | Int(bytes[at + 3])
+        }
+        let indexOffset = be32(16), indexLength = be32(20)
+        let varsOffset = be32(24), varsLength = be32(28)
+        guard indexOffset + indexLength <= bytes.count, varsOffset + varsLength <= bytes.count,
+              indexLength >= 4 else { return nil }
+        let entryCount = be32(indexOffset)
+        guard indexLength >= 4 + entryCount * 8 else { return nil }
+
+        struct Block { var offset: Int; var length: Int; var data: [UInt8]; var usable: Bool }
+        var blocks: [Block] = []
+        for i in 0..<entryCount {
+            let at = indexOffset + 4 + i * 8
+            let offset = be32(at), length = be32(at + 4)
+            if offset == 0 && length == 0 || offset == 0xffff_ffff {
+                blocks.append(Block(offset: offset, length: length, data: [], usable: false))
+            } else {
+                guard offset + length <= bytes.count else { return nil }
+                blocks.append(Block(offset: offset, length: length, data: Array(bytes[offset..<(offset + length)]), usable: true))
+            }
+        }
+        let vars = Array(bytes[varsOffset..<(varsOffset + varsLength)])
+        let firstOffset = blocks.filter { $0.usable }.map(\.offset).min() ?? 512
+        guard firstOffset >= 32, firstOffset <= bytes.count else { return nil }
+        var header = Array(bytes[0..<firstOffset])
+
+        var patched = 0
+        for i in blocks.indices where blocks[i].usable {
+            guard let replacement = patchRendition(blocks[i].data, render: render) else { continue }
+            blocks[i].data = replacement
+            blocks[i].length = replacement.count
+            patched += 1
+        }
+        // The small icon stack alone is two layers at two scales; anything
+        // less means the template is not the catalog this expects.
+        guard patched >= 4 else { return nil }
+
+        // Rebuild: blocks in their original offset order, 16-byte aligned,
+        // then the variables table, then the block index. Block IDs (the
+        // index positions the trees and variables refer to) do not change.
+        var out = header
+        var newIndex: [(Int, Int)] = blocks.map { ($0.offset, $0.length) }
+        let order = blocks.indices.filter { blocks[$0].usable }.sorted { blocks[$0].offset < blocks[$1].offset }
+        for i in order {
+            while out.count % 16 != 0 { out.append(0) }
+            newIndex[i] = (out.count, blocks[i].data.count)
+            out.append(contentsOf: blocks[i].data)
+        }
+        while out.count % 16 != 0 { out.append(0) }
+        let newVarsOffset = out.count
+        out.append(contentsOf: vars)
+        while out.count % 16 != 0 { out.append(0) }
+        let newIndexOffset = out.count
+        func appendBE32(_ value: Int, to data: inout [UInt8]) {
+            data.append(UInt8((value >> 24) & 0xff)); data.append(UInt8((value >> 16) & 0xff))
+            data.append(UInt8((value >> 8) & 0xff)); data.append(UInt8(value & 0xff))
+        }
+        appendBE32(entryCount, to: &out)
+        for (offset, length) in newIndex {
+            appendBE32(offset, to: &out); appendBE32(length, to: &out)
+        }
+        let newIndexLength = out.count - newIndexOffset
+        func setBE32(_ value: Int, at: Int) {
+            header[at] = UInt8((value >> 24) & 0xff); header[at + 1] = UInt8((value >> 16) & 0xff)
+            header[at + 2] = UInt8((value >> 8) & 0xff); header[at + 3] = UInt8(value & 0xff)
+        }
+        setBE32(newIndexOffset, at: 16); setBE32(newIndexLength, at: 20)
+        setBE32(newVarsOffset, at: 24); setBE32(varsLength, at: 28)
+        out.replaceSubrange(0..<header.count, with: header)
+        return Data(out)
+    }
+
+    /// One CSI rendition block with its pixels replaced, or nil to keep the
+    /// template's rendition (Contents.json, radiosity, anything unknown).
+    private static func patchRendition(_ block: [UInt8], render: (Int, Int) -> Data?) -> [UInt8]? {
+        guard block.count > 180, String(bytes: block[0..<4], encoding: .ascii) == "ISTC" else { return nil }
+        func le32(_ at: Int) -> Int {
+            Int(block[at]) | Int(block[at + 1]) << 8 | Int(block[at + 2]) << 16 | Int(block[at + 3]) << 24
+        }
+        let width = le32(12), height = le32(16)
+        guard width > 0, height > 0, width <= 0xffff, height <= 0xffff,
+              String(bytes: block[24..<28], encoding: .ascii) == "BGRA" else { return nil }
+        let name = String(bytes: block[40..<168].prefix { $0 != 0 }, encoding: .utf8) ?? ""
+        let isLayer = name.hasPrefix("Layer@")
+        let isShelf = name.hasPrefix("Shelf@")
+        let isFlattened = name.hasPrefix("ZZZZFlattenedImage")
+        guard isLayer || isShelf || isFlattened else { return nil }
+        let tlvLength = le32(168), bitmapCount = le32(172)
+        guard bitmapCount >= 1 else { return nil }
+        let payloadAt = 180 + bitmapCount * 4 + tlvLength
+        guard payloadAt + 16 <= block.count,
+              String(bytes: block[payloadAt..<(payloadAt + 4)], encoding: .ascii) == "MLEC" else { return nil }
+        guard let raw = render(width, height), raw.count == width * height * 4 else { return nil }
+
+        let body: [UInt8]
+        let compressionID: Int
+        if isFlattened {
+            guard let encoded = lzfse(raw) else { return nil }
+            body = encoded
+            compressionID = 4
+        } else if let encoded = lzfse(raw) {
+            // Deepmap2 lossless: outer container, dmp2 header, one segment.
+            var container: [UInt8] = []
+            func le32(_ value: Int) {
+                container.append(UInt8(value & 0xff)); container.append(UInt8((value >> 8) & 0xff))
+                container.append(UInt8((value >> 16) & 0xff)); container.append(UInt8((value >> 24) & 0xff))
+            }
+            le32(1)                       // container version
+            le32(4)                       // outer encoding, as actool writes
+            let outerLength = 12 + 4 + encoded.count   // dmp2 header + descriptor + segment
+            le32(outerLength); le32(0)    // u64 length
+            container.append(contentsOf: [UInt8]("dmp2".utf8))
+            container.append(3)           // method: lossless
+            container.append(1)           // blob version
+            container.append(0x0a)        // as actool writes
+            container.append(4)           // pixel format: BGRA
+            container.append(UInt8(width & 0xff)); container.append(UInt8((width >> 8) & 0xff))
+            container.append(UInt8(height & 0xff)); container.append(UInt8((height >> 8) & 0xff))
+            le32(encoded.count)           // first (only) segment length
+            container.append(contentsOf: encoded)
+            body = container
+            compressionID = 11
+        } else {
+            // Deepmap2 raw: header, then the pixels themselves.
+            var container: [UInt8] = []
+            func le32(_ value: Int) {
+                container.append(UInt8(value & 0xff)); container.append(UInt8((value >> 8) & 0xff))
+                container.append(UInt8((value >> 16) & 0xff)); container.append(UInt8((value >> 24) & 0xff))
+            }
+            le32(1); le32(4)
+            le32(12 + raw.count); le32(0)
+            container.append(contentsOf: [UInt8]("dmp2".utf8))
+            container.append(1)           // method: raw
+            container.append(1)
+            container.append(0x0a)
+            container.append(4)
+            container.append(UInt8(width & 0xff)); container.append(UInt8((width >> 8) & 0xff))
+            container.append(UInt8(height & 0xff)); container.append(UInt8((height >> 8) & 0xff))
+            container.append(contentsOf: raw)
+            body = container
+            compressionID = 11
+        }
+
+        var payload: [UInt8] = [UInt8]("MLEC".utf8)
+        payload.append(contentsOf: block[(payloadAt + 4)..<(payloadAt + 8)])   // keep actool's first word (layer index)
+        func appendLE32(_ value: Int) {
+            payload.append(UInt8(value & 0xff)); payload.append(UInt8((value >> 8) & 0xff))
+            payload.append(UInt8((value >> 16) & 0xff)); payload.append(UInt8((value >> 24) & 0xff))
+        }
+        appendLE32(compressionID)
+        appendLE32(body.count)
+        payload.append(contentsOf: body)
+
+        var out = Array(block[0..<payloadAt])
+        // bitmap length[0] is the whole CELM payload, header included
+        let total = payload.count
+        out[180] = UInt8(total & 0xff); out[181] = UInt8((total >> 8) & 0xff)
+        out[182] = UInt8((total >> 16) & 0xff); out[183] = UInt8((total >> 24) & 0xff)
+        out.append(contentsOf: payload)
+        return out
+    }
+
+    private static func lzfse(_ raw: Data) -> [UInt8]? {
+        let capacity = raw.count + raw.count / 16 + 4096
+        var dst = [UInt8](repeating: 0, count: capacity)
+        let written = raw.withUnsafeBytes { src -> Int in
+            guard let base = src.baseAddress else { return 0 }
+            return compression_encode_buffer(&dst, capacity,
+                                             base.assumingMemoryBound(to: UInt8.self), raw.count,
+                                             nil, COMPRESSION_LZFSE)
+        }
+        guard written > 0 else { return nil }
+        return Array(dst[0..<written])
+    }
+}
