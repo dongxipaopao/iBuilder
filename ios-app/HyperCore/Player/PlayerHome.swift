@@ -105,6 +105,9 @@ struct PlayerHome: View {
     /// The tvOS player's RomFS.img network import page (`TVRomfsImport`); only ever presented when
     /// `ExportedGame.isTVPlayer`, so an iOS player never sees it.
     @State private var showTVImport = false
+    /// The tvOS player's QR log-download page (`TVLogShare`): no share sheet on a TV, and a
+    /// zip saved on the TV cannot be read back, so the phone scans and downloads it instead.
+    @State private var showTVLogShare = false
     @State private var didAutoPresentTVImport = false
     @State private var playAfterTVImport = false
     @Environment(\.scenePhase) private var scenePhase
@@ -280,12 +283,10 @@ struct PlayerHome: View {
             }
         }
         .tvPlayerPanel(item: $shareURL) { url in
-            if ExportedGame.isTVPlayer {
-                // No share sheet on tvOS (`UIActivityViewController` weak-imports to zero).
-                Text(verbatim: url.path).font(Theme.body(13)).padding(24)
-            } else {
-                ShareSheet(url: url)
-            }
+            ShareSheet(url: url)
+        }
+        .fullScreenCover(isPresented: $showTVLogShare) {
+            TVLogShareView(gameName: game?.name ?? "Jeu") { showTVLogShare = false }
         }
         .fullScreenCover(isPresented: $showGuide) {
             if let game { GameGuideViewer(titleId: game.id, name: game.name) { showGuide = false } }
@@ -487,7 +488,7 @@ struct PlayerHome: View {
     /// Something other than a panel covers the screen (share sheet, file picker, a copy in progress, the heat question): the controller buttons
     /// must not start a game or open a panel behind it.
     private var otherModalOpen: Bool {
-        shareURL != nil || pickingImport || copyingFile || showTVImport || HeatGate.shared.ask != nil
+        shareURL != nil || pickingImport || copyingFile || showTVImport || showTVLogShare || HeatGate.shared.ask != nil
     }
 
     private func syncGamepad() {
@@ -883,6 +884,8 @@ struct PlayerHome: View {
     }
 
     private func shareLogs(_ game: GameEntry) {
+        // On a TV the logs leave by QR code (`TVLogShare`): the phone downloads the zip.
+        if ExportedGame.isTVPlayer { showTVLogShare = true; logsMessage = nil; return }
         if let url = PlayerLogs.zip(name: game.name) { shareURL = url; logsMessage = nil } else { logsMessage = String(localized: "Il n'y a pas encore de log.") }
     }
 }

@@ -298,7 +298,8 @@ final class TVRomfsImportModel: ObservableObject {
 
     // MARK: - Local address
 
-    private static func localIPAddress() -> String? {
+    /// Also the log-share page's address (`TVLogShare`): one LAN-address helper for both QR pages.
+    static func localIPAddress() -> String? {
         var interfaces: UnsafeMutablePointer<ifaddrs>?
         guard getifaddrs(&interfaces) == 0, let first = interfaces else { return nil }
         defer { freeifaddrs(interfaces) }

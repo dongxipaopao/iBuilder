@@ -25,6 +25,16 @@ enum DiagnosticLogs {
             let dest = stage.appendingPathComponent("previous-run.txt")
             if (try? LogRedactor.redact(prev).write(to: dest, atomically: true, encoding: .utf8)) != nil { files.append(dest) }
         }
+        // The launch/Play stage history: where a silent exit to the TV home screen stopped,
+        // which no log file carries (it lives in UserDefaults, see `LaunchBreadcrumb`).
+        let stages = LaunchBreadcrumb.history
+        if !stages.isEmpty || LaunchBreadcrumb.previousDeadStage != nil {
+            var lines = stages
+            if let dead = LaunchBreadcrumb.previousDeadStage { lines.append("previous launch stopped at: \(dead)") }
+            if let current = LaunchBreadcrumb.currentStage { lines.append("current stage: \(current)") }
+            let dest = stage.appendingPathComponent("launch-stages.txt")
+            if (try? lines.joined(separator: "\n").write(to: dest, atomically: true, encoding: .utf8)) != nil { files.append(dest) }
+        }
         let airReport = AirReportStore.buildReport()
         if !airReport.games.isEmpty || !files.isEmpty {
             let dest = stage.appendingPathComponent("air-report.txt")
