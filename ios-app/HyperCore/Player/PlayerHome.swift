@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 #if canImport(GameController)
 import GameController
 #endif
@@ -60,9 +61,19 @@ extension ExportedGame {
     static var entry: GameEntry? {
         guard let tid = titleId else { return nil }
         let dir = Engine.gameDir(tid)
-        let cover = FileManager.default.contents(atPath: dir.appendingPathComponent("cover.jpg").path)
-            ?? FileManager.default.contents(atPath: dir.appendingPathComponent("icon.jpg").path)
-            ?? FileManager.default.contents(atPath: Engine.documents.appendingPathComponent("extract/icon.jpg").path)
+        // First candidate that actually decodes (an empty/invalid file must not shadow the
+        // real icon); the bundle's own TV icon is the last resort, so the home cover is
+        // never a white tile when the export rendered one.
+        let candidates: [URL] = [
+            dir.appendingPathComponent("cover.jpg"),
+            dir.appendingPathComponent("icon.jpg"),
+            Engine.documents.appendingPathComponent("extract/icon.jpg"),
+            Bundle.main.bundleURL.appendingPathComponent("GameIconTV@2x.png"),
+            Bundle.main.bundleURL.appendingPathComponent("GameIconTV.png"),
+        ]
+        let cover = candidates.lazy
+            .compactMap { FileManager.default.contents(atPath: $0.path) }
+            .first { !$0.isEmpty && UIImage(data: $0) != nil }
         return GameEntry(id: tid, name: manifest?["name"].flatMap { $0.isEmpty ? nil : $0 } ?? tid, icon: cover,
                          built: FileManager.default.fileExists(atPath: frameworkURL.path), flags: Engine.flags(titleId: tid))
     }

@@ -1,5 +1,6 @@
 import Foundation
 import ImageIO
+import CoreText
 import UniformTypeIdentifiers
 
 /// "Exporter en IPA" (docs/EXPORT-LIVECONTAINER.md): the Swift side of `ibuilder_export_*`.
@@ -565,29 +566,64 @@ final class IPAExport: ObservableObject {
     }
 
     nonisolated private static func writeIcons(for game: GameEntry) -> ExportIcons {
-        // The entry's in-memory cover can be missing (a stale library scan, a game
-        // whose folder cover was never loaded) while the extracted icon is on disk:
-        // fall back to every place the build leaves it, or the export ships the
-        // placeholder tile on the TV home screen.
+        // Every place a cover can live, in order. A candidate only counts when it actually
+        // decodes to a non-blank image: an empty/invalid/white `game.icon` used to short-circuit
+        // the disk fallback (`game.icon ?? diskIcon`) and the export shipped no TV icon at all,
+        // so the TV home screen showed the white placeholder tile.
         let docs = Engine.documents
-        let diskIcon = [
-            docs.appendingPathComponent("games/\(game.id)/cover.jpg"),
-            docs.appendingPathComponent("games/\(game.id)/icon.jpg"),
-            docs.appendingPathComponent("extract/icon.jpg"),
-        ].lazy.compactMap { FileManager.default.contents(atPath: $0.path) }.first { !$0.isEmpty }
-        guard let jpeg = game.icon ?? diskIcon, let src = CGImageSourceCreateWithData(jpeg as CFData, nil),
-              let image = CGImageSourceCreateImageAtIndex(src, 0, nil) else { return ExportIcons() }
+        let candidates: [Data?] = [
+            game.icon,
+            FileManager.default.contents(atPath: docs.appendingPathComponent("games/\(game.id)/cover.jpg").path),
+            FileManager.default.contents(atPath: docs.appendingPathComponent("games/\(game.id)/icon.jpg").path),
+            FileManager.default.contents(atPath: docs.appendingPathComponent("extract/icon.jpg").path),
+        ]
+        var image: CGImage?
+        for data in candidates {
+            guard let data, !data.isEmpty,
+                  let src = CGImageSourceCreateWithData(data as CFData, nil),
+                  let decoded = CGImageSourceCreateImageAtIndex(src, 0, nil),
+                  decoded.width > 0, decoded.height > 0, !Self.isBlank(decoded) else { continue }
+            image = decoded
+            break
+        }
         let dir = FileManager.default.temporaryDirectory
         func png(_ width: Int, _ height: Int, _ name: String) -> URL? {
             let space = CGColorSpaceCreateDeviceRGB()
             guard let ctx = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
                                       space: space, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return nil }
             ctx.interpolationQuality = .high
-            // fill the frame: the cover is cropped to the centre, never stretched
-            let w = CGFloat(image.width), h = CGFloat(image.height)
-            let tw = CGFloat(width), th = CGFloat(height)
-            let scale = max(tw / w, th / h)
-            ctx.draw(image, in: CGRect(x: (tw - w * scale) / 2, y: (th - h * scale) / 2, width: w * scale, height: h * scale))
+            // Opaque ground first: a transparent/white source can never render as a white tile.
+            ctx.setFillColor(red: 0.07, green: 0.07, blue: 0.10, alpha: 1)
+            ctx.fill(CGRect(x: 0, y: 0, width: width, height: height))
+            if let image {
+                // fill the frame: the cover is cropped to the centre, never stretched
+                let w = CGFloat(image.width), h = CGFloat(image.height)
+                let tw = CGFloat(width), th = CGFloat(height)
+                let scale = max(tw / w, th / h)
+                ctx.draw(image, in: CGRect(x: (tw - w * scale) / 2, y: (th - h * scale) / 2, width: w * scale, height: h * scale))
+            } else {
+                // No usable cover anywhere: a generated tile (initials on a colour), never blank.
+                let colours: [(CGFloat, CGFloat, CGFloat)] = [(0.42, 0.29, 0.85), (0.85, 0.20, 0.18), (0.18, 0.70, 0.63),
+                                                              (0.24, 0.55, 1.0), (1.0, 0.55, 0.24), (0.55, 0.78, 0.29)]
+                var h: UInt32 = 5381
+                for u in game.name.unicodeScalars { h = (h &* 33) &+ u.value }
+                let c = colours[Int(h % UInt32(colours.count))]
+                ctx.setFillColor(red: c.0, green: c.1, blue: c.2, alpha: 1)
+                ctx.fill(CGRect(x: 0, y: 0, width: width, height: height))
+                let initials = game.name.split(separator: " ").prefix(2).compactMap { $0.first.map(String.init) }.joined().uppercased()
+                let text = (initials.isEmpty ? "?" : initials) as CFString
+                let fontSize = CGFloat(min(width, height)) * 0.42
+                let font = CTFontCreateWithName("HelveticaNeue-Bold" as CFString, fontSize, nil)
+                let attrs: [CFString: Any] = [kCTFontAttributeName: font,
+                                              kCTForegroundColorAttributeName: CGColor(red: 1, green: 1, blue: 1, alpha: 1)]
+                if let attr = CFAttributedStringCreate(nil, text, attrs as CFDictionary) {
+                    let line = CTLineCreateWithAttributedString(attr)
+                    let bounds = CTLineGetBoundsWithOptions(line, [])
+                    ctx.textPosition = CGPoint(x: (CGFloat(width) - bounds.width) / 2 - bounds.minX,
+                                               y: (CGFloat(height) - bounds.height) / 2 - bounds.minY)
+                    CTLineDraw(line, ctx)
+                }
+            }
             guard let out = ctx.makeImage() else { return nil }
             let url = dir.appendingPathComponent("\(game.id)-\(name)")
             guard let dest = CGImageDestinationCreateWithURL(url as CFURL, UTType.png.identifier as CFString, 1, nil) else { return nil }
@@ -601,5 +637,20 @@ final class IPAExport: ObservableObject {
             iconTV2x: png(800, 480, "GameIconTV@2x.png"),
             topShelf: png(1920, 720, "TopShelf.png"),
             topShelfWide: png(2320, 720, "TopShelfWide.png"))
+    }
+
+    /// True when every sampled pixel is (near-)white or transparent: a placeholder, not a cover.
+    nonisolated private static func isBlank(_ image: CGImage) -> Bool {
+        let side = 16
+        var pixels = [UInt8](repeating: 0, count: side * side * 4)
+        guard let ctx = CGContext(data: &pixels, width: side, height: side, bitsPerComponent: 8,
+                                  bytesPerRow: side * 4, space: CGColorSpaceCreateDeviceRGB(),
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+        ctx.draw(image, in: CGRect(x: 0, y: 0, width: side, height: side))
+        for i in stride(from: 0, to: pixels.count, by: 4) {
+            let a = pixels[i + 3]
+            if a > 16, pixels[i] < 240 || pixels[i + 1] < 240 || pixels[i + 2] < 240 { return false }
+        }
+        return true
     }
 }

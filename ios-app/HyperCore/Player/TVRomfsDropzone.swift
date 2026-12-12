@@ -8,10 +8,14 @@ import Network
 /// import model then checks and puts in place.
 ///
 /// It only runs while the import page is on screen, accepts one upload at a time and never buffers a whole
-/// upload in memory (an image weighs 10 GB and more). All state lives on the main actor and every connection
-/// runs on the main queue.
-@MainActor
-final class TVRomfsDropzoneServer {
+/// upload in memory (an image weighs 10 GB and more).
+///
+/// I/O and the disk write run OFF the main queue (a dedicated serial queue): the first version ran every
+/// connection on the main actor and published progress per 256 KB chunk, so at LAN speed the main thread
+/// saturated on synchronous writes + SwiftUI redraws and tvOS killed the player back to the home screen
+/// the moment an upload started. State is lock-guarded; every callback is delivered on the main queue,
+/// and progress is throttled (4 MB / 0.25 s) so the page redraws a few times a second, not hundreds.
+final class TVRomfsDropzoneServer: @unchecked Sendable {
     /// The port shown in the QR code when binding succeeds.
     static let preferredPort: UInt16 = 8090
     private static let maximumHeadSize = 64 * 1024
@@ -43,11 +47,19 @@ final class TVRomfsDropzoneServer {
     private(set) var running = false
     private(set) var port: UInt16?
 
+    private let ioQueue = DispatchQueue(label: "dev.ibuildernx.tvromfs-dropzone", qos: .userInitiated)
+    private let lock = NSLock()
     private var listener: NWListener?
     private var generation = UUID()
     private var connections: [UUID: NWConnection] = [:]
     private var tasks: [UUID: Task<Void, Never>] = [:]
     private var uploadInProgress = false
+    private var lastProgressBytes: Int64 = 0
+    private var lastProgressAt = Date.distantPast
+
+    private func locked<T>(_ body: () -> T) -> T { lock.lock(); defer { lock.unlock() }; return body() }
+    /// Callbacks belong to the import model (main actor): always deliver there.
+    private func emit(_ body: @escaping () -> Void) { DispatchQueue.main.async(execute: body) }
     /// Where an accepted upload is written, whole: the model owns the name (and the file, once finished).
     private let stagingFile: URL
 
@@ -56,26 +68,34 @@ final class TVRomfsDropzoneServer {
     }
 
     func start() {
-        guard listener == nil else { return }
-        generation = UUID()
+        let go = locked { () -> Bool in
+            guard listener == nil else { return false }
+            generation = UUID()
+            return true
+        }
+        guard go else { return }
         startListener(on: NWEndpoint.Port(rawValue: Self.preferredPort)!, isFallback: false)
     }
 
     func stop() {
-        let old = listener
-        listener = nil
-        generation = UUID()
+        let (old, conns, ts) = locked { () -> (NWListener?, [UUID: NWConnection], [UUID: Task<Void, Never>]) in
+            let old = listener
+            listener = nil
+            generation = UUID()
+            running = false
+            port = nil
+            // The unwinding upload task will not clear this itself: its defer is
+            // generation-guarded so it cannot touch a later session's flag.
+            uploadInProgress = false
+            let conns = connections, ts = tasks
+            connections.removeAll()
+            return (old, conns, ts)
+        }
         old?.cancel()
-        running = false
-        port = nil
-        // The unwinding upload task will not clear this itself: its defer is
-        // generation-guarded so it cannot touch a later session's flag.
-        uploadInProgress = false
-        for (id, connection) in connections {
-            tasks[id]?.cancel()
+        for (id, connection) in conns {
+            ts[id]?.cancel()
             connection.cancel()
         }
-        connections.removeAll()
     }
 
     private func startListener(on endpointPort: NWEndpoint.Port, isFallback: Bool) {
@@ -86,80 +106,79 @@ final class TVRomfsDropzoneServer {
             if !isFallback {
                 startListener(on: .any, isFallback: true)
             } else {
-                onStartFailure?(error.localizedDescription)
+                emit { self.onStartFailure?(error.localizedDescription) }
             }
             return
         }
-        self.listener = listener
+        locked { self.listener = listener }
         listener.stateUpdateHandler = { [weak self, weak listener] state in
-            Task { @MainActor in
-                guard let self, let listener, self.listener === listener else { return }
+            guard let self, let listener else { return }
+            self.ioQueue.async {
+                guard self.locked({ self.listener === listener }) else { return }
                 switch state {
                 case .ready:
                     guard let boundPort = listener.port?.rawValue, boundPort > 0 else {
                         self.stop()
-                        self.onStartFailure?("The listener did not report a bound port.")
+                        self.emit { self.onStartFailure?("The listener did not report a bound port.") }
                         return
                     }
-                    self.port = boundPort
-                    self.running = true
-                    self.onListening?(boundPort)
+                    self.locked { self.port = boundPort; self.running = true }
+                    self.emit { self.onListening?(boundPort) }
                 case .waiting(let error):
-                    self.running = false
-                    self.port = nil
-                    self.onWaiting?("Waiting to listen: \(error.localizedDescription) Check Local Network access or reconnect the Apple TV to the network.")
+                    self.locked { self.running = false; self.port = nil }
+                    self.emit { self.onWaiting?("Waiting to listen: \(error.localizedDescription) Check Local Network access or reconnect the Apple TV to the network.") }
                 case .failed(let error):
-                    self.listener = nil
+                    self.locked { self.listener = nil }
                     listener.cancel()
                     if !isFallback {
                         self.startListener(on: .any, isFallback: true)
                     } else {
-                        self.running = false
-                        self.port = nil
-                        self.onStartFailure?(error.localizedDescription)
+                        self.locked { self.running = false; self.port = nil }
+                        self.emit { self.onStartFailure?(error.localizedDescription) }
                     }
                 case .cancelled:
-                    if self.listener === listener {
-                        self.listener = nil
-                        self.running = false
-                        self.port = nil
+                    self.locked {
+                        if self.listener === listener {
+                            self.listener = nil
+                            self.running = false
+                            self.port = nil
+                        }
                     }
                 default: break
                 }
             }
         }
         listener.newConnectionHandler = { [weak self, weak listener] connection in
-            Task { @MainActor in
-                guard let self, let listener, self.listener === listener else { connection.cancel(); return }
-                self.accept(connection)
-            }
+            guard let self, let listener, self.locked({ self.listener === listener }) else { connection.cancel(); return }
+            self.accept(connection)
         }
-        listener.start(queue: .main)
+        listener.start(queue: ioQueue)
     }
 
     private func accept(_ connection: NWConnection) {
-        guard listener != nil else { connection.cancel(); return }
+        guard locked({ listener != nil }) else { connection.cancel(); return }
         let id = UUID()
-        connections[id] = connection
+        locked { connections[id] = connection }
         connection.stateUpdateHandler = { [weak self, weak connection] state in
-            Task { @MainActor in
-                guard let self, let connection, self.connections[id] === connection else { return }
-                switch state {
-                case .failed, .cancelled: self.tasks[id]?.cancel()
-                default: break
-                }
+            guard let self, let connection, self.locked({ self.connections[id] === connection }) else { return }
+            switch state {
+            case .failed, .cancelled: self.locked { self.tasks[id] }?.cancel()
+            default: break
             }
         }
-        tasks[id] = Task { [weak self] in
+        let task = Task { [weak self] in
             guard let self else { return }
             defer {
                 connection.cancel()
-                self.connections.removeValue(forKey: id)
-                self.tasks.removeValue(forKey: id)
+                self.locked {
+                    self.connections.removeValue(forKey: id)
+                    self.tasks.removeValue(forKey: id)
+                }
             }
-            connection.start(queue: .main)
+            connection.start(queue: self.ioQueue)
             await self.handle(connection)
         }
+        locked { tasks[id] = task }
     }
 
     // MARK: - HTTP handling
@@ -209,7 +228,7 @@ final class TVRomfsDropzoneServer {
                 await respond(connection, status: 200, reason: "OK",
                         contentType: "text/html; charset=utf-8", body: Data(Self.uploadPage.utf8))
             case ("GET", "/status"):
-                let status = statusProvider?() ?? (phase: "waiting", detail: "")
+                let status = DispatchQueue.main.sync { statusProvider?() } ?? (phase: "waiting", detail: "")
                 let object: [String: String] = ["phase": status.phase, "detail": status.detail]
                 let data = (try? JSONSerialization.data(withJSONObject: object)) ?? Data("{}".utf8)
                 await respond(connection, status: 200, reason: "OK",
@@ -235,21 +254,21 @@ final class TVRomfsDropzoneServer {
             await respond(connection, status: 501, reason: "Not Implemented",
                     contentType: "text/plain; charset=utf-8",
                     body: Data("Chunked uploads are not supported. Send the file with a Content-Length.".utf8))
-            onUploadRejected?("Chunked uploads are not supported.")
+            emit { self.onUploadRejected?("Chunked uploads are not supported.") }
             return
         }
         guard let rawName = headers["x-filename"],
               let decoded = rawName.removingPercentEncoding, !decoded.isEmpty else {
             await respond(connection, status: 400, reason: "Bad Request",
                     contentType: "text/plain; charset=utf-8", body: Data("Missing X-Filename header.".utf8))
-            onUploadRejected?("The upload had no file name.")
+            emit { self.onUploadRejected?("The upload had no file name.") }
             return
         }
         let filename = (decoded as NSString).lastPathComponent
         guard (filename as NSString).pathExtension.lowercased() == "img" else {
             await respond(connection, status: 400, reason: "Bad Request",
                     contentType: "text/plain; charset=utf-8", body: Data("Only the RomFS.img file (.img) is accepted.".utf8))
-            onUploadRejected?("Only the RomFS.img file (.img) is accepted.")
+            emit { self.onUploadRejected?("Only the RomFS.img file (.img) is accepted.") }
             return
         }
         guard let lengthText = headers["content-length"], !lengthText.isEmpty,
@@ -258,23 +277,29 @@ final class TVRomfsDropzoneServer {
             await respond(connection, status: 400, reason: "Bad Request",
                     contentType: "text/plain; charset=utf-8",
                     body: Data("A Content-Length header with the file size is required.".utf8))
-            onUploadRejected?("The upload had no readable file size.")
+            emit { self.onUploadRejected?("The upload had no readable file size.") }
             return
         }
-        guard !uploadInProgress else {
+        guard locked({ !uploadInProgress }) else {
             await respond(connection, status: 409, reason: "Conflict",
                     contentType: "text/plain; charset=utf-8", body: Data("Another upload is already in progress.".utf8))
             return
         }
-        if let refusal = acceptCheck?(total) {
+        // The accept check reads the model's phase (main actor): ask it there.
+        let refusal = DispatchQueue.main.sync { acceptCheck?(total) }
+        if let refusal {
             await respond(connection, status: 507, reason: "Insufficient Storage",
                     contentType: "text/plain; charset=utf-8", body: Data(refusal.utf8))
-            onUploadRejected?(refusal)
+            emit { self.onUploadRejected?(refusal) }
             return
         }
-        let uploadGeneration = generation
-        uploadInProgress = true
-        defer { if generation == uploadGeneration { uploadInProgress = false } }
+        let uploadGeneration = locked { () -> UUID in
+            uploadInProgress = true
+            lastProgressBytes = 0
+            lastProgressAt = .distantPast
+            return generation
+        }
+        defer { locked { if generation == uploadGeneration { uploadInProgress = false } } }
 
         let file = stagingFile
         let output: FileHandle
@@ -290,13 +315,13 @@ final class TVRomfsDropzoneServer {
             output = try FileHandle(forWritingTo: file)
         } catch {
             try? FileManager.default.removeItem(at: file)
-            onUploadFailed?(error.localizedDescription)
+            emit { self.onUploadFailed?(error.localizedDescription) }
             return
         }
         var handedOff = false
         defer { if !handedOff { try? FileManager.default.removeItem(at: file) } }
 
-        onUploadBegan?(total)
+        emit { self.onUploadBegan?(total) }
         if headers["expect"]?.lowercased() == "100-continue" {
             connection.send(content: Data("HTTP/1.1 100 Continue\r\n\r\n".utf8), completion: .contentProcessed { _ in })
         }
@@ -309,17 +334,28 @@ final class TVRomfsDropzoneServer {
                     data = pending
                     pending = Data()
                 } else {
-                    data = try await readChunk(maximum: Int(min(Int64(256 * 1024), total - received)), from: connection)
+                    data = try await readChunk(maximum: Int(min(Int64(1024 * 1024), total - received)), from: connection)
                 }
                 let slice = data.prefix(Int(total - received))
                 try output.write(contentsOf: slice)
                 received += Int64(slice.count)
-                onUploadProgress?(received, total)
+                // Throttled: a few redraws a second, however fast the LAN is.
+                let now = Date()
+                let due = locked { () -> Bool in
+                    if received >= total || received - lastProgressBytes >= 4 * 1024 * 1024
+                        || now.timeIntervalSince(lastProgressAt) >= 0.25 {
+                        lastProgressBytes = received
+                        lastProgressAt = now
+                        return true
+                    }
+                    return false
+                }
+                if due { let r = received; emit { self.onUploadProgress?(r, total) } }
             }
             try output.close()
         } catch {
             try? output.close()
-            onUploadFailed?(error.localizedDescription)
+            emit { self.onUploadFailed?(error.localizedDescription) }
             return
         }
         // The file is complete: answer first, then hand it to the model, which
@@ -327,7 +363,7 @@ final class TVRomfsDropzoneServer {
         await respond(connection, status: 200, reason: "OK",
             contentType: "text/plain; charset=utf-8", body: Data("Received \(filename).".utf8))
         handedOff = true
-        onUploadFinished?(file)
+        emit { self.onUploadFinished?(file) }
     }
 
     // MARK: - Responses and reads
@@ -349,7 +385,7 @@ final class TVRomfsDropzoneServer {
             var finished = false
             let done = { if !finished { finished = true; continuation.resume() } }
             connection.send(content: data, completion: .contentProcessed { _ in done() })
-            DispatchQueue.main.asyncAfter(deadline: .now() + 5) { done() }
+            ioQueue.asyncAfter(deadline: .now() + 5) { done() }
         }
     }
 
@@ -357,14 +393,14 @@ final class TVRomfsDropzoneServer {
         try Task.checkCancellation()
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
-                // NWConnection and timers all run on the main serial queue.
+                // NWConnection and timers all run on the I/O serial queue.
                 var finished = false
                 let timeout = DispatchWorkItem {
                     guard !finished else { return }; finished = true
                     continuation.resume(throwing: TVRomfsUploadFailure("Timed out waiting for upload data."))
                     connection.cancel()
                 }
-                DispatchQueue.main.asyncAfter(deadline: .now() + max(0, interval), execute: timeout)
+                ioQueue.asyncAfter(deadline: .now() + max(0, interval), execute: timeout)
                 connection.receive(minimumIncompleteLength: 1, maximumLength: maximum) { data, _, complete, error in
                     guard !finished else { return }; finished = true; timeout.cancel()
                     if let data, !data.isEmpty { continuation.resume(returning: data) }
