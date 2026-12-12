@@ -68,9 +68,18 @@ targets:
           # tvOS export's game framework, whose sigaltstack / os_proc_available_memory
           # imports the retarget rebinds to the main executable, binds the shell's
           # forwarding stubs instead of zero (tvOS ships neither function).
-          # -export_dynamic, NOT -exported_symbol: naming any exported symbol hides every
-          # other global (the Rust core / C shim vanished from nm -gU and verify-ipa failed).
-          - -Wl,-export_dynamic
+          # Exactly these six, NOT -export_dynamic: exporting every global makes them all
+          # dead-strip roots, which retained the spawn-referencing objects (fork/execvp/
+          # posix_spawnp/popen imports, check-no-spawn failed). Naming any exported symbol
+          # hides every other global from nm -gU, so the four symbols verify-ipa.sh probes
+          # (ibuilder_version, ibuilder_flags_save, gameapp_spirv_cross, gameapp_sign) are
+          # named alongside the two stubs.
+          - -Wl,-exported_symbol,_sigaltstack
+          - -Wl,-exported_symbol,_os_proc_available_memory
+          - -Wl,-exported_symbol,_ibuilder_version
+          - -Wl,-exported_symbol,_ibuilder_flags_save
+          - -Wl,-exported_symbol,_gameapp_spirv_cross
+          - -Wl,-exported_symbol,_gameapp_sign
           - -lspvc
           - -lglslang
           - -lc++
