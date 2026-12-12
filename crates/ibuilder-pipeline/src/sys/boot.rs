@@ -634,6 +634,40 @@ pub fn host_marker_end(docs: &Path, how: &str) {
     }
 }
 
+/// The Play stage, fsync'd into `.diag/launch-stage.txt` (the file the Swift breadcrumb
+/// reads first on the next launch) plus the history file: a death inside stage 5 -- dlopen,
+/// the host's entry, jetsam -- names its exact step on the next launch's home banner and
+/// diagnostics page instead of vanishing silently.
+pub fn play_stage(docs: &Path, stage: &str) {
+    use std::io::Write;
+    let dir = docs.join(".diag");
+    let _ = std::fs::create_dir_all(&dir);
+    if let Ok(mut f) = std::fs::File::create(dir.join("launch-stage.txt")) {
+        let _ = writeln!(f, "{stage}");
+        let _ = f.sync_all();
+    }
+    if let Ok(mut f) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(dir.join("launch-stage-history.txt"))
+    {
+        let _ = writeln!(f, "stage5 {stage}");
+        let _ = f.sync_all();
+    }
+}
+
+/// The boot error verbatim (dlerror / missing symbol), fsync'd for the Swift failure
+/// dialog and the next launch's banner: never swallowed into a bare return code.
+pub fn boot_error(docs: &Path, text: &str) {
+    use std::io::Write;
+    let dir = docs.join(".diag");
+    let _ = std::fs::create_dir_all(&dir);
+    if let Ok(mut f) = std::fs::File::create(dir.join("boot-error.txt")) {
+        let _ = writeln!(f, "{text}");
+        let _ = f.sync_all();
+    }
+}
+
 /// `as_say`: a line straight into `Documents/gameapp.chain.log` (append, one `open` per line: usable before anything is initialised).
 pub fn append_chain_log(docs: &Path, line: &str) {
     use std::io::Write;
@@ -744,6 +778,23 @@ impl DlopenBoot {
         }
         // The marker the next launch judges this boot by (engine host OTA): before anything of the host can run.
         let docs_root = v.docs.root().to_path_buf();
+        // Sparse file-backed guest memory (the tvOS player forces DM_GUEST_FILE +
+        // DM_GUEST_FILE_DIR in Swift before the chain): env.txt re-applied by
+        // prepare_boot may have put DM_GUEST_FILE=0 back, and the low-ceiling
+        // address-space reserve below would hand the host a 5 GB anonymous block
+        // (DM_AS_AT) to MAP_FIXED its guest pool into -- defeating the file backing
+        // and letting tvOS jetsam kill the app at its ~2 GB footprint cap on Play.
+        // With a guest-file dir set, file backing wins unconditionally.
+        let guest_file = std::env::var_os("DM_GUEST_FILE_DIR")
+            .is_some_and(|d| !d.is_empty())
+            || std::env::var("DM_GUEST_FILE").is_ok_and(|v| !v.is_empty() && v != "0");
+        if guest_file {
+            sys::setenv("DM_GUEST_FILE", "1");
+            crate::env::note_before_boot("DM_AS_AT");
+            sys::unsetenv("DM_AS_AT");
+            log.line("[gameapp] guest memory is sparse-file backed (DM_GUEST_FILE=1): no anonymous address-space reserve");
+        }
+        play_stage(&docs_root, "play-stage5-dlopen");
         host_marker_begin(&docs_root);
         log.line(&format!(
             "[gameapp] engine host: {} (Documents/engine/boot.marker written)",
@@ -753,6 +804,8 @@ impl DlopenBoot {
         let h = unsafe { libc::dlopen(path.as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL) };
         if h.is_null() {
             host_marker_end(&docs_root, "dlopen-failed");
+            play_stage(&docs_root, "play-dlopen-failed");
+            boot_error(&docs_root, &format!("dlopen FAILED: {}", dlerror_text()));
             let line = format!("[gameapp] dlopen FAILED: {}", dlerror_text());
             log.line(&line);
             // The same line on fd 2, which is the guest log until `restore_output`: `markers::note_boot_result` reads the refusal ("file system sandbox blocked mmap()") from THERE, as the
@@ -763,12 +816,14 @@ impl DlopenBoot {
             return (3, -1);
         }
         log.line("[gameapp] dlopen OK");
+        play_stage(&docs_root, "play-dlopen-ok");
         if let Some(id) = fw_id {
             fwload::record(id);
         }
         HOST.store(h, Ordering::Release); // the managed side may now ask it for the touch gamepad
-        let mut do_reserve = RESERVE_LATER.swap(false, Ordering::SeqCst);
+        let mut do_reserve = RESERVE_LATER.swap(false, Ordering::SeqCst) && !guest_file;
         if !do_reserve
+            && !guest_file
             && cfg!(target_os = "ios")
             && !EARLY_INIT_DECIDED.swap(true, Ordering::SeqCst)
         {
@@ -801,6 +856,7 @@ impl DlopenBoot {
         }
         // The window. The engine presents into front_metal_layer(), which the host answers from what dm_front_set_layer was given; with none, the engine reads "no window" and draws nothing, which is
         // how a game that ran and played its audio was never seen (device, 2026-11-17).
+        play_stage(&docs_root, "play-set-layer");
         let set_layer = host_symbol("dm_front_set_layer");
         let layer = game_layer();
         if !set_layer.is_null() && !layer.is_null() {
@@ -852,9 +908,15 @@ impl DlopenBoot {
                 }
             ));
         }
+        play_stage(&docs_root, "play-entry-lookup");
         let boot = host_symbol("dm_host_probe_boot");
         if boot.is_null() {
             host_marker_end(&docs_root, "no-entry-point");
+            play_stage(&docs_root, "play-no-entry-point");
+            boot_error(
+                &docs_root,
+                &format!("dlsym dm_host_probe_boot FAILED: {}", dlerror_text()),
+            );
             log.line(&format!(
                 "[gameapp] dlsym dm_host_probe_boot FAILED: {}",
                 dlerror_text()
@@ -882,6 +944,7 @@ impl DlopenBoot {
             redirect::restore_output();
             return (4, -1);
         };
+        play_stage(&docs_root, "play-probe-boot-enter");
         // SAFETY: `boot` is the host's `int dm_host_probe_boot(const char *patched, const char *modules, const char *profile)`.
         let boot = unsafe { std::mem::transmute::<*mut c_void, ProbeBoot>(boot) };
         let end = run_probe_boot(
@@ -894,6 +957,7 @@ impl DlopenBoot {
             log,
         );
         host_marker_end(&docs_root, marker_end(end));
+        play_stage(&docs_root, "play-probe-boot-returned");
         let r = match end {
             ProbeEnd::Returned(r) => {
                 log.line(&format!("[gameapp] dm_host_probe_boot returned {r}"));

@@ -683,7 +683,9 @@ final class ChainRunner: ObservableObject {
         // otherwise the first frames go to a surface nothing displays (a black screen that the log
         // reports as frames presented).
         Task { @MainActor in
+            LaunchBreadcrumb.markPlay("play-wait-layer")
             guard await GameLayerRegistry.attach() else {
+                LaunchBreadcrumb.markPlay("play-no-layer")
                 PerfMeter.shared.stop()
                 self.stageText = String(localized: "surface Metal absente : le jeu n'a pas démarré")
                 self.lastResult = String(localized: "aucune couche à l'écran")
@@ -852,7 +854,9 @@ final class ChainRunner: ObservableObject {
     private func bootNow() async {
         LaunchBreadcrumb.markPlay("play-boot-now")
         // the engine's switches are written below: no shader-preparation worker may be reading the environment meanwhile
+        LaunchBreadcrumb.markPlay("play-quiesce-shaders")
         guard await ShaderPrep.shared.quiesceForEnvironmentChange() else {
+            LaunchBreadcrumb.markPlay("play-shaders-not-stopped")
             PerfMeter.shared.stop()
             stageText = String(localized: "la préparation des shaders ne s'arrête pas : réessaie dans un instant")
             lastResult = String(localized: "la préparation des shaders n'a pas pu être arrêtée à temps")
@@ -873,6 +877,7 @@ final class ChainRunner: ObservableObject {
         // The app may have been reinstalled or updated since the build: its containers have new names, and `gameapp.config` (written at build time) still has the old ones.
         // The paths are made current BEFORE the chain reads them (the core rebases what it loads too: ibuilder-pipeline rebase.rs; this makes the file itself right, and the
         // shim's DM_PROFILE with it).
+        LaunchBreadcrumb.markPlay("play-write-config")
         if ExportedGame.isPlayer {
             _ = writeConfig(game: playGame ?? ExportedGame.entry, container: nil)
         } else {
@@ -882,7 +887,9 @@ final class ChainRunner: ObservableObject {
         // A game already ran in this process (quit without closing the app, or its entry point returned): its engine cannot start a second one (iOS keeps
         // the loaded host, its state included), so the player is told to reopen the app instead of a boot the core refuses — before the flag doctor
         // counts this boot as one of its tests.
+        LaunchBreadcrumb.markPlay("play-check-spent")
         if Engine.engineSpentInProcess {
+            LaunchBreadcrumb.markPlay("play-engine-spent")
             PerfMeter.shared.stop()
             RunJournal.app("démarrage refusé : un jeu a déjà tourné dans cette session (moteur arrêté dans l'app)")
             stageText = String(localized: "arrêté")
@@ -893,7 +900,9 @@ final class ChainRunner: ObservableObject {
             return
         }
         // The game must be where the boot will look for it: otherwise this launch has nothing to boot, and saying so now beats a chain that fails behind a spinner.
+        LaunchBreadcrumb.markPlay("play-check-framework")
         if let why = Self.nothingToBoot(frameworkBuilt: frameworkBuilt, hasConfig: ExportedGame.isPlayer || FileManager.default.fileExists(atPath: configURL.path)) {
+            LaunchBreadcrumb.markPlay("play-nothing-to-boot")
             PerfMeter.shared.stop()
             RunJournal.app("démarrage refusé : \(why.journal)")
             stageText = String(localized: "arrêté")
@@ -926,6 +935,10 @@ final class ChainRunner: ObservableObject {
             // DM_GUEST_FILE=0 (an iPhone tuning), which would silently undo the
             // file backing and let jetsam kill the game at the ~2 GB cap.
             setenv("DM_GUEST_FILE", "1", 1)
+            // No anonymous guest block on a TV: a DM_AS_AT/DM_ALIAS_SIZE from env.txt
+            // would make the host MAP_FIXED its pool into RAM and jetsam at ~2 GB.
+            unsetenv("DM_AS_AT")
+            unsetenv("DM_AS_SIZE")
             setenv("DM_GUEST_FILE_DIR", caches.path, 1)
             setenv("DM_GUEST_FILE_MIN_FREE", "268435456", 1)
             LaunchBreadcrumb.markPlay("play-guest-file-env")
@@ -966,9 +979,12 @@ final class ChainRunner: ObservableObject {
                     self.activeAcceleratorKeys = []
                 }
                 // the chain came back: the game is not starting any more, so the overlay must not keep saying it is
+                // Stage 5 records dlopen/dlsym failures verbatim in .diag/boot-error.txt:
+                // surface the dlerror text itself, never a bare code the player cannot act on.
+                let bootError = LaunchBreadcrumb.bootError
                 self.playFailure = quitByPlayer ? nil
                     : reloadRefused ? Self.reopenToPlayText
-                    : Self.bootFailureText(rc: rc)
+                    : Self.bootFailureText(rc: rc) + (bootError.map { "\n\($0)" } ?? "")
                 self.running = false
                 FlagDoctor.shared.bootReturned(gameID: self.lastRunGameID, rc: rc, playerQuit: quitByPlayer, reloadRefused: reloadRefused)
             }
