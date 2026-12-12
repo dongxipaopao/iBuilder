@@ -425,7 +425,7 @@ unsafe fn read_opts<'a>(o: *const ExportOptions) -> Result<Opts<'a>, String> {
         // one (the tvOS home screen reads the stack inside it, never a loose
         // PNG); a .png there is the old fallback.
         let tv_name = match itv {
-            Some(p) if p.ends_with(".car") => "Assets.car",
+            Some(ref p) if p.ends_with(".car") => "Assets.car",
             _ => "GameIconTV.png",
         };
         named.extend([
