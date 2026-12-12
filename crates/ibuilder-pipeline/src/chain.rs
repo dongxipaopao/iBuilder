@@ -505,7 +505,9 @@ fn report(ctx: &Ctx, rc: i32) -> ChainReport {
 
 fn chain_inner(ctx: &mut Ctx) -> ChainReport {
     use_config_paths(ctx);
+    crate::sys::signals::note_step("diag-start");
     crate::diag::start(ctx);
+    crate::sys::signals::note_step("diag-done");
     if !ctx.cfg.contains("extract_out") {
         ctx.log("no extract_out in the config: nothing to do");
         return report(ctx, RC_NO_EXTRACT_OUT);
@@ -528,7 +530,9 @@ fn chain_inner(ctx: &mut Ctx) -> ChainReport {
         "this app signs as its own identifier: {}",
         ctx.adapters.signer.identifier()
     ));
+    crate::sys::signals::note_step("chain-mem");
     mem_line("chain-start", &*ctx.log, &*ctx.mem);
+    crate::sys::signals::note_step("chain-boot-check");
     ctx.timing.cfg = Some(ctx.cfg.clone());
     ctx.timing.launch_available = ctx.mem.mem().available;
     note_killed_run(ctx);

@@ -117,6 +117,13 @@ pub fn footprint_peak() -> Option<u64> {
 /// `os_proc_available_memory()`: the ceiling iOS will still grant this process (the number jetsam is expressed in, and the only way to tell whether the increased-memory-limit entitlement took
 /// effect). 0 where there is none: a Mac, the simulator (the symbol is absent there), or a non-Apple host. Looked up with `dlsym` so nothing fails to link.
 pub fn available_bytes() -> u64 {
+    // tvOS player: never resolve/call it there. The export weak-imports the Swift side's
+    // direct reference, and a `dlsym(RTLD_DEFAULT)` answer for a weak-imported iOS-only
+    // symbol is not a callable address on a TV (pc=0 crash, 0.3.18). 0 = no ceiling known;
+    // the boot's guest-file backing does not depend on this number.
+    if crate::sys::is_tv() {
+        return 0;
+    }
     #[cfg(target_os = "ios")]
     {
         use std::sync::OnceLock;

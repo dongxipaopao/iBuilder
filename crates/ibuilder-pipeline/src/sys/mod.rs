@@ -75,10 +75,30 @@ pub fn free_bytes_strict(path: &Path) -> i64 {
     }
 }
 
+/// Running on an Apple TV (a tvOS export of the iOS build): iOS-only system symbols are
+/// weak-imported by the export retarget and bind to zero there, so CALLING one jumps to
+/// address 0 (SIGSEGV pc=0, the Everwarder Play crash of 0.3.18: the chain died inside
+/// `diag::start`'s memory sample, before its first `pid` log line). Every iOS-only call
+/// reachable in a tvOS player checks this first. Detected once: the app sets
+/// `IBUILDER_TV=1` before the chain on a TV, else `hw.machine` says `AppleTV…`.
+pub fn is_tv() -> bool {
+    use std::sync::OnceLock;
+    static TV: OnceLock<bool> = OnceLock::new();
+    *TV.get_or_init(|| {
+        std::env::var_os("IBUILDER_TV").is_some_and(|v| v == "1")
+            || sysctl_text("hw.machine").is_some_and(|m| m.starts_with("AppleTV"))
+    })
+}
+
 /// The volume's available capacity for important usage (free + purgeable), or `None` (not an Apple target, the call failed, or it gave 0).
 pub fn free_bytes_important(path: &Path) -> Option<i64> {
     #[cfg(target_vendor = "apple")]
     {
+        // tvOS: the important-usage key does not exist there (weak import binds zero);
+        // never touch the CF path, `statvfs` answers fine.
+        if is_tv() {
+            return None;
+        }
         important_usage_bytes(path)
     }
     #[cfg(not(target_vendor = "apple"))]
