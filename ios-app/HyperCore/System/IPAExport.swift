@@ -287,7 +287,7 @@ final class IPAExport: ObservableObject {
         if let fullImage { c.raw.full_image = c.str(fullImage.path) }
         if let a = icons.icon2x { c.raw.icon_2x = c.str(a.path) }
         if let b = icons.icon3x { c.raw.icon_3x = c.str(b.path) }
-        if let a = icons.iconTV { c.raw.icon_tv = c.str(a.path) }
+        if let a = icons.assetsCar ?? icons.iconTV { c.raw.icon_tv = c.str(a.path) }
         if let b = icons.iconTV2x { c.raw.icon_tv_2x = c.str(b.path) }
         if let a = icons.topShelf { c.raw.topshelf = c.str(a.path) }
         if let b = icons.topShelfWide { c.raw.topshelf_wide = c.str(b.path) }
@@ -562,7 +562,11 @@ final class IPAExport: ObservableObject {
         var iconTV2x: URL?
         var topShelf: URL?
         var topShelfWide: URL?
-        var all: [URL] { [icon2x, icon3x, iconTV, iconTV2x, topShelf, topShelfWide].compactMap { $0 } }
+        /// The layered tvOS catalog (`Assets.car`) the home screen actually
+        /// reads; passed through the icon_tv field (the Rust side tells a
+        /// .car from a PNG by extension) in place of the loose TV PNG.
+        var assetsCar: URL?
+        var all: [URL] { [icon2x, icon3x, iconTV, iconTV2x, topShelf, topShelfWide, assetsCar].compactMap { $0 } }
     }
 
     nonisolated private static func writeIcons(for game: GameEntry) -> ExportIcons {
@@ -587,10 +591,7 @@ final class IPAExport: ObservableObject {
             break
         }
         let dir = FileManager.default.temporaryDirectory
-        func png(_ width: Int, _ height: Int, _ name: String) -> URL? {
-            let space = CGColorSpaceCreateDeviceRGB()
-            guard let ctx = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
-                                      space: space, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return nil }
+        func draw(into ctx: CGContext, width: Int, height: Int) {
             ctx.interpolationQuality = .high
             // Opaque ground first: a transparent/white source can never render as a white tile.
             ctx.setFillColor(red: 0.07, green: 0.07, blue: 0.10, alpha: 1)
@@ -624,11 +625,40 @@ final class IPAExport: ObservableObject {
                     CTLineDraw(line, ctx)
                 }
             }
+        }
+        func png(_ width: Int, _ height: Int, _ name: String) -> URL? {
+            let space = CGColorSpaceCreateDeviceRGB()
+            guard let ctx = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+                                      space: space, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return nil }
+            draw(into: ctx, width: width, height: height)
             guard let out = ctx.makeImage() else { return nil }
             let url = dir.appendingPathComponent("\(game.id)-\(name)")
             guard let dest = CGImageDestinationCreateWithURL(url as CFURL, UTType.png.identifier as CFString, 1, nil) else { return nil }
             CGImageDestinationAddImage(dest, out, nil)
             return CGImageDestinationFinalize(dest) ? url : nil
+        }
+        // The layered catalog for the TV home screen: patch the CI-compiled
+        // placeholder template's renditions with this cover (TVIconCar).
+        // Without the template (a local build that never generated it) the
+        // export falls back to the loose PNGs alone.
+        var assetsCar: URL?
+        if let templateURL = Bundle.main.url(forResource: "TVIconTemplate", withExtension: "bin"),
+           let template = try? Data(contentsOf: templateURL),
+           let car = TVIconCar.make(template: template, render: { width, height in
+               var pixels = Data(count: width * height * 4)
+               let ok = pixels.withUnsafeMutableBytes { buffer -> Bool in
+                   guard let base = buffer.baseAddress,
+                         let ctx = CGContext(data: base, width: width, height: height, bitsPerComponent: 8,
+                                             bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
+                                             bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue
+                                                 | CGBitmapInfo.byteOrder32Little.rawValue) else { return false }
+                   draw(into: ctx, width: width, height: height)
+                   return true
+               }
+               return ok ? pixels : nil
+           }) {
+            let url = dir.appendingPathComponent("\(game.id)-Assets.car")
+            if (try? car.write(to: url)) != nil { assetsCar = url }
         }
         return ExportIcons(
             icon2x: png(120, 120, "GameIcon60x60@2x.png"),
@@ -636,7 +666,8 @@ final class IPAExport: ObservableObject {
             iconTV: png(400, 240, "GameIconTV.png"),
             iconTV2x: png(800, 480, "GameIconTV@2x.png"),
             topShelf: png(1920, 720, "TopShelf.png"),
-            topShelfWide: png(2320, 720, "TopShelfWide.png"))
+            topShelfWide: png(2320, 720, "TopShelfWide.png"),
+            assetsCar: assetsCar)
     }
 
     /// True when every sampled pixel is (near-)white or transparent: a placeholder, not a cover.

@@ -103,6 +103,20 @@ jobs:
           scripts/fetch-engine-inputs.sh
           echo "IBUILDER_ENGINE_NEXT_DM=$PWD/target/engine-inputs/engine" >> "$GITHUB_ENV"
 
+      - name: TV icon template catalog (layered brandassets for the tvOS home screen)
+        run: |
+          set -euo pipefail
+          swift scripts/make-tv-icon-template.swift
+          mkdir -p build/tv-icon-template
+          xcrun actool --compile build/tv-icon-template \
+            --platform appletvos --minimum-deployment-target 17.0 --target-device tv \
+            --app-icon "App Icon & Top Shelf Image" \
+            --output-partial-info-plist build/tv-icon-template/partial.plist \
+            build/TVIconTemplate.xcassets
+          test -f build/tv-icon-template/Assets.car
+          cp build/tv-icon-template/Assets.car ios-app/HyperCore/TVIconTemplate.bin
+          ls -l ios-app/HyperCore/TVIconTemplate.bin
+
       - name: scripts/package-ipa.sh device
         run: scripts/package-ipa.sh device
 
@@ -126,6 +140,7 @@ jobs:
       - name: scripts/verify-ipa.sh and scripts/check-no-spawn.sh on the release file
         run: |
           set -euo pipefail
+          unzip -l "$IPA" | grep -q "TVIconTemplate.bin" || { echo "::error::TVIconTemplate.bin missing from the IPA: tvOS exports would ship the white home-screen tile"; exit 1; }
           scripts/verify-ipa.sh "$IPA" device
           app="$RUNNER_TEMP/app"; rm -rf "$app"; mkdir -p "$app"
           unzip -q "$IPA" -d "$app"

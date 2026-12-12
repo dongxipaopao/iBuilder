@@ -570,23 +570,46 @@ fn player_info_plist(
     if !icon_files.is_empty() {
         let has = |n: &str| icon_files.iter().any(|f| f == n);
         if target_tvos {
-            // On tvOS `CFBundlePrimaryIcon` is a STRING naming the icon file (400x240, with its @2x
-            // beside it), not the iOS dictionary: the dictionary form is ignored and the home screen
-            // shows the placeholder tile. The Top Shelf banners are named by their own keys.
-            if has("GameIconTV.png") {
+            // On tvOS `CFBundlePrimaryIcon` is a STRING naming the layered
+            // image stack inside Assets.car ("App Icon - Small", the
+            // brandassets actool compiles); a loose PNG is ignored by the
+            // home screen, which then shows the white placeholder tile
+            // while installers show the square icon. Without a catalog the
+            // loose file is still named, for whatever reads it.
+            if has("Assets.car") {
+                let mut icons = Value::dict();
+                icons.set(
+                    "CFBundlePrimaryIcon",
+                    Value::String("App Icon - Small".into()),
+                );
+                d.set("CFBundleIcons", icons);
+                // Top Shelf banners live in the same catalog, named by the
+                // dictionary actool writes, not by loose-file keys.
+                let mut shelf = Value::dict();
+                shelf.set(
+                    "TVTopShelfPrimaryImage",
+                    Value::String("Top Shelf Image".into()),
+                );
+                shelf.set(
+                    "TVTopShelfPrimaryImageWide",
+                    Value::String("Top Shelf Image Wide".into()),
+                );
+                d.set("TVTopShelfImage", shelf);
+                d.remove("TVTopShelfImageWide");
+            } else if has("GameIconTV.png") {
                 let mut icons = Value::dict();
                 icons.set("CFBundlePrimaryIcon", Value::String("GameIconTV".into()));
                 d.set("CFBundleIcons", icons);
+                if has("TopShelf.png") {
+                    d.set("TVTopShelfImage", Value::String("TopShelf".into()));
+                }
+                if has("TopShelfWide.png") {
+                    d.set("TVTopShelfImageWide", Value::String("TopShelfWide".into()));
+                }
             } else {
                 // no TV icon supplied: the source plist's iOS declaration names an asset that
                 // does not travel, so it goes rather than pointing at nothing
                 d.remove("CFBundleIcons");
-            }
-            if has("TopShelf.png") {
-                d.set("TVTopShelfImage", Value::String("TopShelf".into()));
-            }
-            if has("TopShelfWide.png") {
-                d.set("TVTopShelfImageWide", Value::String("TopShelfWide".into()));
             }
         } else {
             let mut primary = Value::dict();
@@ -774,6 +797,7 @@ pub fn plan(req: &Request<'_>) -> Result<Plan> {
             || (req.target_tvos && rel.starts_with("Metadata.appintents/"))
             || rel == "Info.plist"
             || rel == "Assets.car"
+            || rel == "TVIconTemplate.bin"
             || (rel.starts_with("AppIcon") && rel.ends_with(".png"))
             || rel == "embedded.mobileprovision"
             || rel.starts_with("_CodeSignature/")
@@ -2235,5 +2259,43 @@ mod tests {
             out.get("CFBundleDisplayName").and_then(Value::as_str),
             Some("Game")
         );
+    }
+
+    #[test]
+    fn player_info_plist_tvos_catalog_names_the_layered_stack() {
+        // With Assets.car the home screen reads the brandassets stack by
+        // name; the Top Shelf keys are the dictionary actool writes.
+        let src = Value::dict();
+        let files = vec![
+            "Assets.car".to_string(),
+            "GameIconTV@2x.png".to_string(),
+            "TopShelf.png".to_string(),
+            "TopShelfWide.png".to_string(),
+        ];
+        let out = player_info_plist(
+            &src,
+            "dev.ibuildernx.game.0100",
+            "Game",
+            "0100",
+            &files,
+            true,
+        );
+        let icons = out.get("CFBundleIcons").unwrap();
+        assert_eq!(
+            icons.get("CFBundlePrimaryIcon").and_then(Value::as_str),
+            Some("App Icon - Small")
+        );
+        let shelf = out.get("TVTopShelfImage").unwrap();
+        assert_eq!(
+            shelf.get("TVTopShelfPrimaryImage").and_then(Value::as_str),
+            Some("Top Shelf Image")
+        );
+        assert_eq!(
+            shelf
+                .get("TVTopShelfPrimaryImageWide")
+                .and_then(Value::as_str),
+            Some("Top Shelf Image Wide")
+        );
+        assert!(out.get("TVTopShelfImageWide").is_none());
     }
 }

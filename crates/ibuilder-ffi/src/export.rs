@@ -421,8 +421,15 @@ unsafe fn read_opts<'a>(o: *const ExportOptions) -> Result<Opts<'a>, String> {
     let mut icons = Vec::new();
     let mut named = vec![("GameIcon60x60@2x.png", i2), ("GameIcon60x60@3x.png", i3)];
     if r.flags & EXPORT_TARGET_TVOS != 0 {
+        // icon_tv carries the layered Assets.car when the app could build
+        // one (the tvOS home screen reads the stack inside it, never a loose
+        // PNG); a .png there is the old fallback.
+        let tv_name = match itv {
+            Some(p) if p.ends_with(".car") => "Assets.car",
+            _ => "GameIconTV.png",
+        };
         named.extend([
-            ("GameIconTV.png", itv),
+            (tv_name, itv),
             ("GameIconTV@2x.png", itv2),
             ("TopShelf.png", ts),
             ("TopShelfWide.png", tsw),
