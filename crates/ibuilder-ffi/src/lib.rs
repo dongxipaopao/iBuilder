@@ -1232,7 +1232,11 @@ pub unsafe extern "C" fn ibuilder_run_chain(h: *mut Ibuilder, config_path: *cons
             h.bundle.display(),
             env!("CARGO_PKG_VERSION")
         ));
+        sys::signals::note_step("load-config");
+        ctx.chain_log.line("[gameapp] step: load-config");
         load_config(&mut ctx, cfg_path.as_deref());
+        sys::signals::note_step("run-chain");
+        ctx.chain_log.line("[gameapp] step: run-chain");
         let rep = run_chain(&mut ctx);
         ctx.chain_log.line(&format!(
             "[gameapp] chain: ibuilder_run_chain -> {}, the chain's result {}",

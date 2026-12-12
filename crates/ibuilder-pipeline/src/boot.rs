@@ -36,18 +36,34 @@ pub const BOOT_STAGE_TEXT: &str =
 /// The steps both boots take before the guest runs, in their order: the heap region for a first boot, the heap check from the last boot's log, the player's settings, `env.txt`, the mods, the shader pack and
 /// map, the save/temp folders, the alias region, the address-space check. Everything lands in `ctx.env` and is made visible to the host by `Env::commit` right before the boot.
 pub fn prepare_boot(ctx: &Ctx) {
+    // Each sub-step is named in the chain log before it runs: on the tvOS player the boot died
+    // somewhere between `documents=` and the dlopen line with nothing in between (0.3.17), and
+    // these are the steps that interval contains.
+    let step = |name: &str| {
+        crate::sys::signals::note_step(name);
+        ctx.chain_log.line(&format!("[gameapp] step: {name}"));
+    };
+    step("prepare-prune");
     prune_orphan_derived_table(ctx);
+    step("prepare-presize-heap");
     presize_heap(ctx);
+    step("prepare-heap-check");
     apply_heap_check(ctx);
+    step("prepare-settings");
     apply_game_settings(ctx);
     apply_env_files(ctx);
     apply_default_language(ctx); // a language nobody chose: the one the settings sheet shows (an exported game too: its launcher.json travels with it)
     apply_preset(ctx); // the settings' Profile (Memory saver): its values for what the settings and env.txt left unset
+    step("prepare-mods");
     apply_mods(ctx); // the enabled mods' RomFS files and cheats: DM_ROMFS_OVERLAY, DM_CHEATS (a failure never stops the boot)
+    step("prepare-shader-pack");
     set_shader_pack(ctx);
     set_shader_map(ctx);
+    step("prepare-game-env");
     set_game_env(ctx);
+    step("prepare-alias");
     set_alias_size(ctx);
+    step("prepare-address-space");
     check_address_space(ctx);
     set_bc_cpu(ctx); // last: a GPU without BC textures needs it whatever env.txt or a setting said
 }
@@ -246,8 +262,9 @@ pub fn boot_only(ctx: &mut Ctx) -> i32 {
         "  modules='{modules}' profile={profile} romfs={}",
         ctx.cfg.get_or("romfs", "")
     ));
+    crate::sys::signals::note_step("ensure-shaders");
+    ctx.chain_log.line("[gameapp] step: ensure-shaders");
     release_memory("before-boot", &*ctx.log, &*ctx.mem);
-    crate::sys::boot::play_stage(&ctx.docs.root(), "play-boot-only-shaders");
     // A framework built before stage 3 could translate (or a stage 3 that did not finish) leaves a game with no library: build it here, in this launch that rewrote nothing, rather than boot
     // a game that draws nothing. A library that cannot be built refuses the boot (review r4 §4.1: its result was not looked at, and the guest started with no library).
     // Fast-boot partial packs (or packs built under earlier split/DLC/AIR settings) are playable as-is and must not be rebuilt here because ExeFS is removed after build.
@@ -303,9 +320,11 @@ pub fn boot_only(ctx: &mut Ctx) -> i32 {
     {
         write_launcher_settings(ctx, &flat); // none yet, or written by an app with another settings catalogue
     }
-    crate::sys::boot::play_stage(&ctx.docs.root(), "play-prepare-boot");
+    crate::sys::signals::note_step("prepare-boot");
+    ctx.chain_log.line("[gameapp] step: prepare-boot");
     prepare_boot(ctx);
-    crate::sys::boot::play_stage(&ctx.docs.root(), "play-run-boot");
+    crate::sys::signals::note_step("run-boot");
+    ctx.chain_log.line("[gameapp] step: run-boot");
     write_stage(&ctx.docs, 5, 5, BOOT_STAGE_TEXT, Some(&*ctx.log));
     // The request STAYS, as `attempted`, until the boot has come back: a boot that dies in its first second leaves it for the next tap, instead of a launch with nothing to resume.
     boot_only_mark_attempted(ctx);

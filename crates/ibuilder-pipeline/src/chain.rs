@@ -539,6 +539,8 @@ fn chain_inner(ctx: &mut Ctx) -> ChainReport {
     // rewritten anything. The request is NOT removed here: boot_only() marks it attempted before the boot and consumes it once the boot has come back, so a boot that dies leaves it for the next
     // tap (docs/DECISIONS.md trap 28).
     if ctx.docs.boot_only().exists() {
+        crate::sys::signals::note_step("boot-only");
+        ctx.chain_log.line("[gameapp] step: boot-only");
         ctx.log("Documents/gameapp.boot-only found: stage 5 only, no stage of the chain is re-run");
         ctx.timing.record = false; // no stage of the chain ran: no row
         let rc = boot_only(ctx);

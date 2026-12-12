@@ -141,7 +141,15 @@ struct PlayerDiagnosticsSheet: View {
     @State private var shaderLine = "—"
     @State private var freeLine = "—"
     @State private var uiLogTail = ""
+    @State private var missingLine: String?
     @State private var loaded = false
+
+    init(game: GameEntry?) {
+        self.game = game
+        // Before `body` is ever evaluated: if building this view is what dies on the TV, the
+        // fsynced breadcrumb (LaunchBreadcrumb.mark) already says the sheet was reached.
+        LaunchBreadcrumb.mark("diag-open")
+    }
 
     private var m: [String: String] { ExportedGame.manifest ?? [:] }
     private func v(_ key: String) -> String { m[key].flatMap { $0.isEmpty ? nil : $0 } ?? "—" }
@@ -168,16 +176,6 @@ struct PlayerDiagnosticsSheet: View {
                     InfoRow(label: "Shaders", value: shaderLine, tint: Theme.dim)
                     InfoRow(label: "Libre sur cet \(DeviceCompat.deviceWord)", value: freeLine, mono: true)
                 })
-                if let dead = LaunchBreadcrumb.previousDeadStage {
-                    Text(verbatim: "⚠️ 上次停在: \(dead)")
-                        .font(Theme.body(TVLayout.size(13, tv: 20), .semibold)).foregroundStyle(Theme.warn)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                if let err = LaunchBreadcrumb.bootError {
-                    Text(verbatim: "⚠️ boot error: \(err)")
-                        .font(.system(size: TVLayout.size(12, tv: 18), design: .monospaced)).foregroundStyle(Theme.error)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
                 if !LaunchBreadcrumb.history.isEmpty {
                     Theme.card(VStack(alignment: .leading, spacing: 6) {
                         SectionHeader(title: "启动阶段", caption: LaunchBreadcrumb.currentStage ?? "")
@@ -186,7 +184,7 @@ struct PlayerDiagnosticsSheet: View {
                         }
                     })
                 }
-                if let missing = PlayerHome.missingGameFiles() {
+                if let missing = missingLine {
                     Text(missing).font(Theme.body(12)).foregroundStyle(Theme.warn).fixedSize(horizontal: false, vertical: true)
                 }
                 if let previous {
@@ -213,7 +211,12 @@ struct PlayerDiagnosticsSheet: View {
         .preferredColorScheme(.dark)
         .onAppear { load() }
         .tvPlayerPanel(item: $shareURL) { url in
-            ShareSheet(url: url)
+            // UIActivityViewController does not exist on tvOS (weak import binds to zero).
+            if DeviceCompat.isTV {
+                Text(verbatim: url.lastPathComponent).font(Theme.body(16, .semibold)).padding(Theme.inset)
+            } else {
+                ShareSheet(url: url)
+            }
         }
         .fullScreenCover(isPresented: $showTVLogShare) {
             TVLogShareView(gameName: game?.name ?? "Jeu") { showTVLogShare = false }
@@ -235,9 +238,13 @@ struct PlayerDiagnosticsSheet: View {
     private func load() {
         guard !loaded else { return }
         loaded = true
-        LaunchBreadcrumb.noteHistory("diag-open")
-        previous = RunJournal.previousRun() ?? RunJournal.lastVerdict
+        LaunchBreadcrumb.mark("diag-load")
+        // Everything that touches the disk or the Rust core runs off the main thread, the
+        // previous-run classification included: it used to run here, in `onAppear`, and the
+        // sheet died before its first frame on the TV with no breadcrumb to show for it.
         Task.detached(priority: .userInitiated) {
+            let prev = RunJournal.previousRun() ?? RunJournal.lastVerdict
+            let missing = PlayerHome.missingGameFiles()
             let romfs = ExportedGame.isValidFullRomfs(Engine.documents.appendingPathComponent("extract/RomFS.img"))
                 || ["RomFS.img", "romfs.img"].contains { ExportedGame.isValidFullRomfs(Engine.documents.appendingPathComponent($0)) }
             let shaders: String
@@ -254,11 +261,13 @@ struct PlayerDiagnosticsSheet: View {
             let tail = RunJournal.tailText(Engine.documents.appendingPathComponent("gameapp.ui.log"), bytes: 32 * 1024)
             let tailLines = tail.split(separator: "\n", omittingEmptySubsequences: false).suffix(40).joined(separator: "\n")
             await MainActor.run {
+                previous = prev
+                missingLine = missing
                 romfsImported = romfs
                 shaderLine = shaders
                 freeLine = free
                 uiLogTail = tailLines
-                LaunchBreadcrumb.noteHistory("diag-loaded")
+                LaunchBreadcrumb.mark("diag-loaded")
             }
         }
     }
