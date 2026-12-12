@@ -62,6 +62,7 @@ extension ExportedGame {
         let dir = Engine.gameDir(tid)
         let cover = FileManager.default.contents(atPath: dir.appendingPathComponent("cover.jpg").path)
             ?? FileManager.default.contents(atPath: dir.appendingPathComponent("icon.jpg").path)
+            ?? FileManager.default.contents(atPath: Engine.documents.appendingPathComponent("extract/icon.jpg").path)
         return GameEntry(id: tid, name: manifest?["name"].flatMap { $0.isEmpty ? nil : $0 } ?? tid, icon: cover,
                          built: FileManager.default.fileExists(atPath: frameworkURL.path), flags: Engine.flags(titleId: tid))
     }

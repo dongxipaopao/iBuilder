@@ -3172,6 +3172,7 @@
 
 /* Engine/ChainRunner.swift */
 "Le moteur n'a pas pu démarrer : relance le jeu, ou un build si cela continue." = "Le moteur n'a pas pu démarrer : relance le jeu, ou un build si cela continue.";
+"Le moteur n'a pas pu démarrer (code 2 : configuration du jeu introuvable) : relance le jeu, ou un build si cela continue." = "Le moteur n'a pas pu démarrer (code 2 : configuration du jeu introuvable) : relance le jeu, ou un build si cela continue.";
 
 /* Engine/HostStore.swift */
 "Le moteur n'a pas pu être examiné (réponse illisible)." = "Le moteur n'a pas pu être examiné (réponse illisible).";

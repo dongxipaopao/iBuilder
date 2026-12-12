@@ -807,6 +807,7 @@
 "Le moteur intégré n'est pas concerné." = "内置引擎不受影响。";
 "Le moteur lit ces clés depuis les patchs 0543 (DM_NVN_MEMLESS : une cible de profondeur que rien ne relit devient memoryless après 3 frames propres) et 0544 (%@ : la capture A/B). Avec %@=%@ : la frame %@ est B (memoryless), les trois suivantes A1-A3 (privées), et à la frame suivante le moteur écrit ab_shot_<frame>.png et log.txt dans Documents/. Un hôte construit sans 0543/0544 ignore les lignes : la carte Preuves dit alors 0 ligne [memless-ab]. Vérifié sur Mac (tests moteur, validation Metal) ; jamais encore sur iPhone." = "引擎从补丁 0543（DM_NVN_MEMLESS：连续 3 帧干净后，无人再读取的深度目标会变为 memoryless）和 0544（%@：A/B 截取）读取这些密钥。使用 %@=%@ 时：第 %@ 帧为 B（memoryless），之后三帧为 A1-A3（private），再下一帧引擎会在 Documents/ 中写入 ab_shot_<frame>.png 和 log.txt。未包含 0543/0544 的宿主构建会忽略这些行：此时「证据」卡片会显示 0 行 [memless-ab]。已在 Mac 上验证（引擎测试、Metal 验证）；尚未在 iPhone 上验证。";
 "Le moteur n'a pas pu démarrer : relance le jeu, ou un build si cela continue." = "引擎无法启动：请重新启动游戏；如果问题持续，请重新构建。";
+"Le moteur n'a pas pu démarrer (code 2 : configuration du jeu introuvable) : relance le jeu, ou un build si cela continue." = "引擎无法启动（代码 2：找不到游戏配置）：请重新启动游戏；如果问题持续，请重新构建。";
 "Le moteur n'a pas pu être examiné (réponse illisible)." = "无法检查该引擎（响应无法读取）。";
 "Le moteur à installer n'est plus là : recommence." = "要安装的引擎已不存在：请重试。";
 "Le pack de shaders est installé mais ce jeu n'y trouve pas sa bibliothèque : refais le pack avec la même version d'iBuilderNX." = "着色器包已安装，但此游戏在其中找不到对应的库：请用相同版本的 iBuilderNX 重新制作该包。";

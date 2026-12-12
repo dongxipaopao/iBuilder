@@ -898,6 +898,7 @@ final class ChainRunner: ObservableObject {
             if getenv("DM_GUEST_FILE_MIN_FREE") == nil { setenv("DM_GUEST_FILE_MIN_FREE", "268435456", 1) }
             LaunchBreadcrumb.markPlay("play-guest-file-env")
         }
+        setenv("IBUILDER_DOCS_ROOT", Engine.documents.path, 1)
         LaunchBreadcrumb.markPlay("play-run-chain")
         Task.detached(priority: .userInitiated) {
             let rc = gameapp_run_chain()
@@ -940,7 +941,7 @@ final class ChainRunner: ObservableObject {
         case 3: return String(localized: "Le jeu construit est introuvable : relance un build.")
         case 4: return String(localized: "Ce jeu n'a pas de bibliothèque de shaders : prépare les shaders, puis relance le jeu.")
         case 5: return String(localized: "Le build n'a pas produit de jeu jouable : relance un build.")
-        case 2: return String(localized: "Le moteur n'a pas pu démarrer : relance le jeu, ou un build si cela continue.")
+        case 2: return String(localized: "Le moteur n'a pas pu démarrer (code 2 : configuration du jeu introuvable) : relance le jeu, ou un build si cela continue.")
         case 130, 131: return String(localized: "Le démarrage a été interrompu.")
         case 0: return String(localized: "Le jeu s'est arrêté avant d'afficher une image.")
         default: return String(localized: "Le jeu n'a pas pu démarrer (code \(rc)) : relance un build si cela se répète.")

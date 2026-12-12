@@ -47,8 +47,27 @@
 
 static void documents_dir(char *out, size_t n)
 {
+    /* The app's own documents root wins: on tvOS the Swift side's
+       FileManager .documentDirectory is Library/Caches (there is no
+       Documents there), and it publishes that path as IBUILDER_DOCS_ROOT
+       at launch. Reading $HOME/Documents instead found no gameapp.config
+       on the TV and the chain returned rc=2 ("no extract_out") before
+       ever reaching the boot. The Caches probe covers entries that reach
+       the shim before the app set the variable. */
+    const char *root = getenv("IBUILDER_DOCS_ROOT");
+    if (root && *root) { snprintf(out, n, "%s", root); return; }
     const char *home = getenv("HOME");
-    snprintf(out, n, "%s/Documents", home ? home : ".");
+    if (!home) home = ".";
+    char probe[PATH_MAX];
+    snprintf(probe, sizeof probe, "%s/Documents/gameapp.config", home);
+    if (access(probe, F_OK) != 0) {
+        snprintf(probe, sizeof probe, "%s/Library/Caches/gameapp.config", home);
+        if (access(probe, F_OK) == 0) {
+            snprintf(out, n, "%s/Library/Caches", home);
+            return;
+        }
+    }
+    snprintf(out, n, "%s/Documents", home);
 }
 
 static void logln(const char *fmt, ...)
