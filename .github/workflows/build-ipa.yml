@@ -97,6 +97,8 @@ jobs:
         run: scripts/fetch-deps.sh device --app-only
 
       - name: Engine inputs (pinned by sidestore/engine-inputs.env)
+        env:
+          RELEASE_REPO: dongxipaopao/iBuilder   # self-hosted engine-inputs (upstream deleted its archive 2026-12-12)
         run: |
           scripts/fetch-engine-inputs.sh
           echo "IBUILDER_ENGINE_NEXT_DM=$PWD/target/engine-inputs/engine" >> "$GITHUB_ENV"
