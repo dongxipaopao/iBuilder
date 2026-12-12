@@ -54,20 +54,36 @@ static void documents_dir(char *out, size_t n)
        on the TV and the chain returned rc=2 ("no extract_out") before
        ever reaching the boot. The Caches probe covers entries that reach
        the shim before the app set the variable. */
-    const char *root = getenv("IBUILDER_DOCS_ROOT");
-    if (root && *root) { snprintf(out, n, "%s", root); return; }
     const char *home = getenv("HOME");
     if (!home) home = ".";
+    /* Prefer a root that actually HOLDS a gameapp.config: the published root first,
+       then Caches, then Documents. The Swift side mirrors the config to every
+       candidate root, so whichever of these exists is the same config; a published
+       root with no config in it (a stale env.txt value, a root tvOS would not let
+       the app write) must not shadow the one that has it -- that was rc=2 on the
+       TV even with IBUILDER_DOCS_ROOT set. */
+    const char *root = getenv("IBUILDER_DOCS_ROOT");
     char probe[PATH_MAX];
-    snprintf(probe, sizeof probe, "%s/Documents/gameapp.config", home);
-    if (access(probe, F_OK) != 0) {
-        snprintf(probe, sizeof probe, "%s/Library/Caches/gameapp.config", home);
-        if (access(probe, F_OK) == 0) {
-            snprintf(out, n, "%s/Library/Caches", home);
-            return;
-        }
+    if (root && *root) {
+        snprintf(probe, sizeof probe, "%s/gameapp.config", root);
+        if (access(probe, F_OK) == 0) { snprintf(out, n, "%s", root); return; }
     }
+    snprintf(probe, sizeof probe, "%s/Library/Caches/gameapp.config", home);
+    if (access(probe, F_OK) == 0) {
+        snprintf(out, n, "%s/Library/Caches", home);
+        return;
+    }
+    snprintf(probe, sizeof probe, "%s/Documents/gameapp.config", home);
+    if (access(probe, F_OK) == 0) {
+        snprintf(out, n, "%s/Documents", home);
+        return;
+    }
+    if (root && *root) { snprintf(out, n, "%s", root); return; }
+#if TARGET_OS_TV
+    snprintf(out, n, "%s/Library/Caches", home);
+#else
     snprintf(out, n, "%s/Documents", home);
+#endif
 }
 
 static void logln(const char *fmt, ...)

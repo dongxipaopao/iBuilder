@@ -302,9 +302,38 @@ final class ChainRunner: ObservableObject {
             }
         }
         let text = lines.joined(separator: "\n") + "\n"
-        try? text.write(to: configURL, atomically: true, encoding: .utf8)
+        // The config must EXIST where the chain reads it, with extract_out in it: a silent
+        // write failure here is exactly the rc=2 ("no extract_out") the TV player showed.
+        // Write it to every candidate root (documents / Caches / raw documentDirectory --
+        // one place on iOS, possibly three on tvOS), atomically with a plain-write
+        // fallback, then read the primary back and journal what actually landed.
+        var landed: [String] = []
+        for root in Engine.configRoots {
+            let url = root.appendingPathComponent("gameapp.config")
+            try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+            do {
+                try text.write(to: url, atomically: true, encoding: .utf8)
+                landed.append(url.path)
+            } catch {
+                do {
+                    try text.write(to: url, atomically: false, encoding: .utf8)
+                    landed.append(url.path)
+                } catch {
+                    RunJournal.app("gameapp.config : écriture impossible à \(url.path) (\(error.localizedDescription))")
+                }
+            }
+        }
+        let readBack = (try? String(contentsOf: configURL, encoding: .utf8)) ?? ""
+        Self.lastConfigDiag = "docs=\(Engine.documents.path) config=\(configURL.path) "
+            + "exists=\(FileManager.default.fileExists(atPath: configURL.path)) "
+            + "extract_out=\(readBack.contains("extract_out=")) written=\(landed.count)/\(Engine.configRoots.count)"
+        RunJournal.app("gameapp.config : \(Self.lastConfigDiag)")
         return configURL
     }
+
+    /// Where the config was last written and whether it read back with extract_out:
+    /// shown under the rc=2 failure so a screenshot names the broken path.
+    nonisolated(unsafe) static var lastConfigDiag = ""
 
     // MARK: - Running
 
@@ -941,7 +970,9 @@ final class ChainRunner: ObservableObject {
         case 3: return String(localized: "Le jeu construit est introuvable : relance un build.")
         case 4: return String(localized: "Ce jeu n'a pas de bibliothèque de shaders : prépare les shaders, puis relance le jeu.")
         case 5: return String(localized: "Le build n'a pas produit de jeu jouable : relance un build.")
-        case 2: return String(localized: "Le moteur n'a pas pu démarrer (code 2 : configuration du jeu introuvable) : relance le jeu, ou un build si cela continue.")
+        case 2:
+            let base = String(localized: "Le moteur n'a pas pu démarrer (code 2 : configuration du jeu introuvable) : relance le jeu, ou un build si cela continue.")
+            return lastConfigDiag.isEmpty ? base : base + "\n" + lastConfigDiag
         case 130, 131: return String(localized: "Le démarrage a été interrompu.")
         case 0: return String(localized: "Le jeu s'est arrêté avant d'afficher une image.")
         default: return String(localized: "Le jeu n'a pas pu démarrer (code \(rc)) : relance un build si cela se répète.")
