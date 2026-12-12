@@ -42,6 +42,11 @@ struct HyperCoreApp: App {
     init() { Self.performLaunchInit() }
 
     static func performLaunchInit() {
+        // The C shim and the Rust core must read the same documents root the Swift
+        // side writes: on tvOS .documentDirectory is Library/Caches, not
+        // $HOME/Documents, and the shim guessing Documents found no
+        // gameapp.config there (chain rc=2, "engine could not start").
+        setenv("IBUILDER_DOCS_ROOT", Engine.documents.path, 1)
         LaunchBreadcrumb.mark("init")
         if Self.isTVPlayerLaunch {
             LaunchBreadcrumb.mark("tv-gate-pending")

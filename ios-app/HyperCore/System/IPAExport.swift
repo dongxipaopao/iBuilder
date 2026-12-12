@@ -565,7 +565,17 @@ final class IPAExport: ObservableObject {
     }
 
     nonisolated private static func writeIcons(for game: GameEntry) -> ExportIcons {
-        guard let jpeg = game.icon, let src = CGImageSourceCreateWithData(jpeg as CFData, nil),
+        // The entry's in-memory cover can be missing (a stale library scan, a game
+        // whose folder cover was never loaded) while the extracted icon is on disk:
+        // fall back to every place the build leaves it, or the export ships the
+        // placeholder tile on the TV home screen.
+        let docs = Engine.documents
+        let diskIcon = [
+            docs.appendingPathComponent("games/\(game.id)/cover.jpg"),
+            docs.appendingPathComponent("games/\(game.id)/icon.jpg"),
+            docs.appendingPathComponent("extract/icon.jpg"),
+        ].lazy.compactMap { FileManager.default.contents(atPath: $0.path) }.first { !$0.isEmpty }
+        guard let jpeg = game.icon ?? diskIcon, let src = CGImageSourceCreateWithData(jpeg as CFData, nil),
               let image = CGImageSourceCreateImageAtIndex(src, 0, nil) else { return ExportIcons() }
         let dir = FileManager.default.temporaryDirectory
         func png(_ width: Int, _ height: Int, _ name: String) -> URL? {
