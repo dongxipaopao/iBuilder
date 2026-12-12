@@ -52,7 +52,7 @@ targets:
         INFOPLIST_FILE: HyperCore/Support/Info.plist
         GENERATE_INFOPLIST_FILE: NO
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
-        MARKETING_VERSION: "0.3.19"
+        MARKETING_VERSION: "0.3.20"
         CURRENT_PROJECT_VERSION: "1"
         SWIFT_OBJC_BRIDGING_HEADER: $(SRCROOT)/HyperCore/Support/Bridging-Header.h
         HEADER_SEARCH_PATHS:
@@ -64,6 +64,12 @@ targets:
         OTHER_LDFLAGS:
           - -libuilder_ffi
           - -lgameappshim_rust
+          # The tvOS stubs (app/gameapp_shim_rust.c): exported from the main executable so a
+          # tvOS export's game framework, whose sigaltstack / os_proc_available_memory
+          # imports the retarget rebinds to the main executable, binds the shell's
+          # forwarding stubs instead of zero (tvOS ships neither function).
+          - -Wl,-exported_symbol,_sigaltstack
+          - -Wl,-exported_symbol,_os_proc_available_memory
           - -lspvc
           - -lglslang
           - -lc++

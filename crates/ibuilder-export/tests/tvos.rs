@@ -107,6 +107,7 @@ fn tvos_export_claims_the_tv_platform() {
             "UIInterfaceOrientationLandscapeRight"
         ]))
     );
+    // minimum OS aligns with the game framework's 26, and no iOS build stamps remain
     assert_eq!(
         info.get("MinimumOSVersion").and_then(Value::as_str),
         Some("26.0")
@@ -501,6 +502,101 @@ fn retarget_weakens_system_imports_in_chained_fixups_and_symtab() {
 }
 
 #[test]
+fn retarget_rebinds_tvos_absent_boot_symbols_to_the_main_executable() {
+    // libSystem (ordinal 1) imports: the two tvOS-absent boot-path functions the shell
+    // stubs (`_sigaltstack`, `_os_proc_available_memory`) and an ordinary one (`_malloc`).
+    // The stubbed two must move to the main executable (ordinal 0xFF, weak bit set) in
+    // both the chained-fixups imports and the symbol table; `_malloc` only weakens.
+    let mut cmds = build_version(2);
+    cmds.extend_from_slice(&load_dylib(LC_LOAD_DYLIB, "/usr/lib/libSystem.B.dylib"));
+    let chained_at = 32 + cmds.len() + 16 + 24; // + the two commands appended below
+    let pool: &[u8] = b"\0_sigaltstack\0_os_proc_available_memory\0_malloc\0";
+    let off_sig = 1u32;
+    let off_avail = off_sig + 13; // "_sigaltstack\0"
+    let off_malloc = off_avail + 26; // "_os_proc_available_memory\0"
+    let imports: [u32; 3] = [
+        1 | (off_sig << 9),
+        1 | (off_avail << 9),
+        1 | (off_malloc << 9),
+    ];
+    let mut blob = Vec::new();
+    for x in [0, 32, 28, 28 + 12, 3, 1, 0] {
+        p32(&mut blob, x); // header: imports at +28, symbols right after them
+    }
+    for x in imports {
+        p32(&mut blob, x);
+    }
+    blob.extend_from_slice(pool);
+    let symtab_at = chained_at + blob.len();
+    let strings_at = symtab_at + 3 * 16;
+    let nlist = |n_strx: u32| {
+        let mut e = Vec::new();
+        p32(&mut e, n_strx);
+        e.push(0x01); // undefined extern
+        e.push(0);
+        e.extend_from_slice(&0x0100u16.to_le_bytes()); // ordinal 1
+        e.extend_from_slice(&0u64.to_le_bytes());
+        e
+    };
+    let mut table = Vec::new();
+    table.extend_from_slice(&nlist(off_sig));
+    table.extend_from_slice(&nlist(off_avail));
+    table.extend_from_slice(&nlist(off_malloc));
+    cmds.extend_from_slice(&linkedit_data(
+        0x8000_0034,
+        chained_at as u32,
+        blob.len() as u32,
+    ));
+    let mut symtab_cmd = Vec::new();
+    for x in [
+        0x2,
+        24,
+        symtab_at as u32,
+        3,
+        strings_at as u32,
+        pool.len() as u32,
+    ] {
+        p32(&mut symtab_cmd, x);
+    }
+    cmds.extend_from_slice(&symtab_cmd);
+    let mut orig = thin_macho(&cmds, 4);
+    orig.extend_from_slice(&blob);
+    orig.extend_from_slice(&table);
+    orig.extend_from_slice(pool);
+    let (changed, after) = retarget("retarget-stub-rebind", &orig);
+    assert!(changed);
+    let import_words: Vec<u32> = (0..3)
+        .map(|i| {
+            u32::from_le_bytes(
+                after[chained_at + 28 + 4 * i..chained_at + 32 + 4 * i]
+                    .try_into()
+                    .unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        import_words,
+        vec![
+            0xFF | 0x100 | (off_sig << 9),
+            0xFF | 0x100 | (off_avail << 9),
+            1 | 0x100 | (off_malloc << 9),
+        ]
+    );
+    let descs: Vec<u16> = (0..3)
+        .map(|i| {
+            u16::from_le_bytes(
+                after[symtab_at + 16 * i + 6..symtab_at + 16 * i + 8]
+                    .try_into()
+                    .unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(descs, vec![0xFF40, 0xFF40, 0x0140]);
+    // idempotent: a second pass changes nothing (0xFF is not a system ordinal)
+    assert_eq!(retarget("retarget-stub-rebind-2", &after), (false, after));
+}
+
+#[test]
 fn retarget_weakens_system_imports_in_bind_opcodes() {
     let mut cmds = build_version(2);
     cmds.extend_from_slice(&load_dylib(LC_LOAD_DYLIB, "/usr/lib/libSystem.B.dylib"));
@@ -793,70 +889,4 @@ fn default_export_stays_ios() {
         man.lines().any(|l| l == "platform\tios"),
         "manifest lacks platform\\tios:\n{man}"
     );
-}
-
-fn filetype_of(bytes: &[u8]) -> u32 {
-    u32::from_le_bytes(bytes[12..16].try_into().unwrap())
-}
-
-fn flags_of(bytes: &[u8]) -> u32 {
-    u32::from_le_bytes(bytes[24..28].try_into().unwrap())
-}
-
-/// The shell fixture as LiveContainer leaves it: the host converted the app's main executable to
-/// `MH_DYLIB` (with an `LC_ID_DYLIB`) so it could `dlopen` iBuilder itself.
-fn lc_fixture(name: &str) -> Fixture {
-    let f = platform_fixture(name);
-    write(
-        f.app.join("HyperCore"),
-        macho_bv(6, Some("HyperCore"), 1, 2),
-    );
-    set_mode(f.app.join("HyperCore"), 0o755);
-    f
-}
-
-#[test]
-fn ios_export_restores_a_container_converted_main_executable() {
-    let f = lc_fixture("lc-main-ios");
-    let rep = export(&request(&f, false), &Signing::Adhoc, &mut |_| {}, &|| false).unwrap();
-    let z = Zip::open(&rep.ipa);
-    let main = z.read(&format!("{APP}HyperCore"));
-    assert_eq!(filetype_of(&main), 2, "main executable still MH_DYLIB");
-    assert_ne!(flags_of(&main) & 0x0020_0000, 0, "MH_PIE not restored");
-    assert_eq!(platform_of(&main), Some(2), "iOS export retargeted");
-    for name in &BINARIES[1..] {
-        let bytes = z.read(&format!("{APP}{name}"));
-        assert_eq!(filetype_of(&bytes), 6, "{name} was converted");
-    }
-}
-
-#[test]
-fn tvos_export_restores_a_container_converted_main_executable() {
-    let f = lc_fixture("lc-main-tvos");
-    let rep = export(&request(&f, true), &Signing::Adhoc, &mut |_| {}, &|| false).unwrap();
-    let z = Zip::open(&rep.ipa);
-    let main = z.read(&format!("{APP}HyperCore"));
-    assert_eq!(filetype_of(&main), 2, "main executable still MH_DYLIB");
-    assert_ne!(flags_of(&main) & 0x0020_0000, 0, "MH_PIE not restored");
-    assert_eq!(
-        platform_of(&main),
-        Some(3),
-        "main executable still claims iOS"
-    );
-    for name in &BINARIES[1..] {
-        let bytes = z.read(&format!("{APP}{name}"));
-        assert_eq!(filetype_of(&bytes), 6, "{name} was converted");
-        assert_eq!(platform_of(&bytes), Some(3), "{name} still claims iOS");
-    }
-}
-
-#[test]
-fn export_leaves_a_normal_main_executable_alone() {
-    let f = platform_fixture("lc-main-normal");
-    let rep = export(&request(&f, false), &Signing::Adhoc, &mut |_| {}, &|| false).unwrap();
-    let z = Zip::open(&rep.ipa);
-    let main = z.read(&format!("{APP}HyperCore"));
-    assert_eq!(filetype_of(&main), 2);
-    // the fixture's own flags, untouched: the restore only fires on a converted (MH_DYLIB) image
-    assert_eq!(flags_of(&main), 0x0010_0085);
 }

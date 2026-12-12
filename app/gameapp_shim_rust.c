@@ -20,6 +20,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
+#include <mach/mach.h>
 #include <mach-o/dyld.h>
 #include <pthread.h>
 #include <signal.h>
@@ -96,6 +97,72 @@ static void logln(const char *fmt, ...)
     int fd = open(path, O_WRONLY | O_CREAT | O_APPEND, 0644);
     if (fd >= 0) { dprintf(fd, "%s\n", line); close(fd); }
     fprintf(stderr, "%s\n", line);
+}
+
+/* ---- tvOS stubs for iOS-only boot-path functions --------------------------------------------------------------------------------------------
+ * The engine host calls sigaltstack() from crash_install() at the very start of
+ * dm_host_probe_boot and os_proc_available_memory() for its memory-pressure watermark.
+ * tvOS ships neither: in a tvOS export the host's imports of them would weak-bind to
+ * zero and the first call jumps to address 0 (the 0.3.19 Everwarder Play crash, dead
+ * at play-probe-boot-enter). The exporter's tvOS retarget therefore rebinds exactly
+ * these two imports to the main executable (crates/ibuilder-export/src/macho.rs,
+ * TVOS_STUB_SYMBOLS), and these definitions -- exported from the shell with
+ * -exported_symbol (ios-app/project.yml) -- are what dyld finds there.
+ *
+ * On iOS each stub forwards to the real libSystem function (looked up on the library
+ * handle, never RTLD_DEFAULT, which would find this stub), so in-app play and the
+ * shell's own callers see no change. On tvOS sigaltstack answers ENOSYS (the crash
+ * handler then runs on the thread's own stack, as a tvOS-native host build arranges
+ * by compiling the call out) and os_proc_available_memory answers the room left to
+ * the ~2 GB tvOS per-app footprint cap, measured from this process's phys_footprint.
+ * The asm labels keep the SDK's availability annotations on the real declarations
+ * from rejecting the definitions. Keep in lockstep with TVOS_STUB_SYMBOLS. */
+
+static void *tv_stub_handle;
+static void tv_stub_open(void)
+{
+    /* dlopen of an already-loaded system library: a handle for dlsym, no new image. */
+    tv_stub_handle = dlopen("/usr/lib/libSystem.B.dylib", RTLD_NOW | RTLD_LOCAL);
+}
+static void *tv_stub_libsystem(void)
+{
+    static pthread_once_t once = PTHREAD_ONCE_INIT;
+    pthread_once(&once, tv_stub_open);
+    return tv_stub_handle;
+}
+
+__attribute__((visibility("default"), used))
+int ibuilder_tv_sigaltstack(const void *ss, void *oss) __asm__("_sigaltstack");
+int ibuilder_tv_sigaltstack(const void *ss, void *oss)
+{
+    typedef int (*fn)(const void *, void *);
+    void *h = tv_stub_libsystem();
+    fn real = h ? (fn) dlsym(h, "sigaltstack") : NULL;
+    if (real && real != (fn) ibuilder_tv_sigaltstack) return real(ss, oss);
+    (void) ss; (void) oss;
+    errno = ENOSYS;
+    return -1;
+}
+
+__attribute__((visibility("default"), used))
+size_t ibuilder_tv_os_proc_available_memory(void) __asm__("_os_proc_available_memory");
+size_t ibuilder_tv_os_proc_available_memory(void)
+{
+    typedef size_t (*fn)(void);
+    void *h = tv_stub_libsystem();
+    fn real = h ? (fn) dlsym(h, "os_proc_available_memory") : NULL;
+    if (real && real != (fn) ibuilder_tv_os_proc_available_memory) return real();
+    /* tvOS: no jetsam API; the cap is a ~2 GB phys_footprint, so report the room
+       left to it (floored, so the host's watermark trims before the kill, not at it). */
+    struct task_vm_info info;
+    mach_msg_type_number_t count = TASK_VM_INFO_COUNT;
+    if (task_info(mach_task_self(), TASK_VM_INFO, (task_info_t) &info, &count) == KERN_SUCCESS
+        && info.phys_footprint > 0) {
+        const uint64_t cap = 1900ull << 20;
+        uint64_t left = info.phys_footprint < cap ? cap - info.phys_footprint : 0;
+        return (size_t) (left > (64ull << 20) ? left : (64ull << 20));
+    }
+    return (size_t) 768 << 20;
 }
 
 /* ---- memory and address space: the kernel's numbers, read by the Rust library ---------------------------------------------------------------- */
