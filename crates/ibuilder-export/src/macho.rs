@@ -92,6 +92,34 @@ const TVOS_ABSENT_FRAMEWORKS: [&str; 10] = [
     "ReplayKit",
 ];
 
+/// iOS-only C functions the engine host calls unconditionally on its boot path, which tvOS
+/// does not ship at all: a weak import binds them to zero there and the first call jumps to
+/// address 0. `_sigaltstack` is the host's crash-handler setup (`crash_install`, called from
+/// `host_preload` at the very start of `dm_host_probe_boot`; tvOS has no sigaltstack, which
+/// is why a tvOS-native host build compiles that call out) -- the Everwarder Play crash of
+/// 0.3.19, dead at `play-probe-boot-enter` before any guest line. `_os_proc_available_memory`
+/// is the host's memory-pressure / prewarm watermark (iOS-only jetsam API).
+///
+/// The player shell defines forwarding stubs for exactly these names
+/// (`app/gameapp_shim_rust.c`, exported with `-exported_symbol`): on iOS the stub forwards to
+/// the real libSystem function, on tvOS it answers ENOSYS / a fixed headroom. Weakening alone
+/// cannot reach the stub -- a two-level import only ever looks in its named library -- so the
+/// retarget below rewrites these imports' library ordinal to
+/// `BIND_SPECIAL_DYLIB_MAIN_EXECUTABLE` (-1, 0xFF in the 8-bit field), which makes dyld bind
+/// them from the main executable: the shell's stub. This is the export-side equivalent of the
+/// compile-time stub a tvOS-native engine build carries, until that build exists
+/// (docs/tvos-native-engine.md). Keep this list and the shell's stubs in lockstep: a name
+/// listed here without a shell stub binds to zero again (weak), a stub without a listing is
+/// simply never bound from the host.
+const TVOS_STUB_SYMBOLS: [&str; 2] = ["_sigaltstack", "_os_proc_available_memory"];
+
+/// The NUL-terminated name at `off` in a symbol string pool, if it parses as UTF-8.
+fn pool_name(pool: &[u8], off: usize) -> Option<&str> {
+    let raw = pool.get(off..)?;
+    let end = raw.iter().position(|&b| b == 0)?;
+    std::str::from_utf8(&raw[..end]).ok()
+}
+
 /// Whether a dylib install name names one of `TVOS_ABSENT_FRAMEWORKS`, matched on the whole framework
 /// name (`/<Name>.framework/` inside the path, or `/<Name>` at its end) so a same-prefix neighbour
 /// (`Photos` vs `PhotosUI`, a hypothetical `MessageUIHelper`) is never caught by accident.
@@ -241,7 +269,10 @@ fn weaken_bind_stream(bytes: &mut [u8], libraries: &[bool]) -> bool {
 /// dyld bind/lazy/weak opcode streams, and in the symbol table (`N_WEAK_REF`) — while imports from
 /// bundled libraries (`@rpath/...`) stay strong. A weak import of a symbol tvOS does provide binds
 /// exactly as before; a missing one binds to zero instead of aborting the load, so iOS-only code
-/// paths fail only if actually taken on the TV, not at launch. Returns whether any byte changed.
+/// paths fail only if actually taken on the TV, not at launch. The exception is
+/// `TVOS_STUB_SYMBOLS`: iOS-only functions the host calls unconditionally while booting, where a
+/// zero bind is a jump to address 0 -- those imports are rebound to the main executable, whose
+/// shell carries forwarding stubs for them. Returns whether any byte changed.
 /// Anything that is not a well-formed thin 64-bit Mach-O — or whose load commands do not parse — is
 /// left untouched: the exporter only stages thin arm64 images, and a malformed one fails at signing,
 /// not here. A malformed import region (symbol table, opcode stream, chained fixups) is likewise
@@ -287,7 +318,7 @@ pub fn retarget_tvos(path: &Path) -> io::Result<bool> {
     let mut min_iphoneos: Option<usize> = None;
     // one entry per dylib load command, in ordinal order: whether that library is a system one
     let mut libraries: Vec<bool> = Vec::new();
-    let mut symtab: Option<(u32, u32)> = None; // (symoff, nsyms)
+    let mut symtab: Option<(u32, u32, u32, u32)> = None; // (symoff, nsyms, stroff, strsize)
     let mut dyld_info: Option<[u32; 10]> = None;
     let mut chained: Option<(u32, u32)> = None; // (dataoff, datasize)
     let mut off = 0usize;
@@ -335,8 +366,13 @@ pub fn retarget_tvos(path: &Path) -> io::Result<bool> {
                 }
             }
             LC_SYMTAB if size >= 24 => {
-                if let (Some(symoff), Some(nsyms)) = (word(&cmds, off + 8), word(&cmds, off + 12)) {
-                    symtab = Some((symoff, nsyms));
+                if let (Some(symoff), Some(nsyms), Some(stroff), Some(strsize)) = (
+                    word(&cmds, off + 8),
+                    word(&cmds, off + 12),
+                    word(&cmds, off + 16),
+                    word(&cmds, off + 20),
+                ) {
+                    symtab = Some((symoff, nsyms, stroff, strsize));
                 }
             }
             LC_DYLD_INFO | LC_DYLD_INFO_ONLY if size >= 48 => {
@@ -393,7 +429,8 @@ pub fn retarget_tvos(path: &Path) -> io::Result<bool> {
         && header.len() == 28
     {
         let field = |i: usize| word(&header, 4 * i).unwrap_or(0) as u64;
-        let (imports_off, imports_count, imports_format) = (field(2), field(4), field(5));
+        let (imports_off, symbols_off, imports_count, imports_format) =
+            (field(2), field(3), field(4), field(5));
         if imports_format == 1
             && imports_count > 0
             && imports_off
@@ -401,10 +438,33 @@ pub fn retarget_tvos(path: &Path) -> io::Result<bool> {
                 .is_some_and(|end| end <= datasize as u64)
             && let Some(mut imports) = read_region(dataoff as u64 + imports_off, imports_count * 4)
         {
+            // The import names, for the stub rebind below; a pool that does not parse
+            // leaves every import to the plain weakening.
+            let pool = if symbols_off < datasize as u64 {
+                read_region(
+                    dataoff as u64 + symbols_off,
+                    datasize as u64 - symbols_off,
+                )
+            } else {
+                None
+            };
             let mut dirty = false;
             for entry in imports.as_chunks_mut::<4>().0 {
                 let v = u32::from_le_bytes(*entry);
-                if v & 0x100 == 0 && ordinal_is_system(&libraries, (v & 0xFF) as i64) {
+                let ordinal = (v & 0xFF) as i64;
+                // A tvOS-absent boot-path function (`TVOS_STUB_SYMBOLS`): rebind it to the
+                // main executable, where the shell's forwarding stub lives, instead of
+                // weakening it to a zero bind in its (absent) system library. The name
+                // offset above bit 9 is untouched; the weak bit stays set, so a shell
+                // without the stub still loads and binds zero rather than refusing.
+                let stub = pool.as_deref().is_some_and(|pool| {
+                    pool_name(pool, (v >> 9) as usize)
+                        .is_some_and(|name| TVOS_STUB_SYMBOLS.contains(&name))
+                });
+                if stub && ordinal_is_system(&libraries, ordinal) {
+                    *entry = ((v & !0x1FF) | 0x100 | 0xFF).to_le_bytes();
+                    dirty = true;
+                } else if v & 0x100 == 0 && ordinal_is_system(&libraries, ordinal) {
                     *entry = (v | 0x100).to_le_bytes();
                     dirty = true;
                 }
@@ -432,25 +492,43 @@ pub fn retarget_tvos(path: &Path) -> io::Result<bool> {
     // binding through the indirect symbol table agrees with the fixups above. A common symbol
     // (undefined with a nonzero value) is a tentative definition, not an import: left alone, as
     // are stab debug entries.
-    if let Some((symoff, nsyms)) = symtab
+    if let Some((symoff, nsyms, stroff, strsize)) = symtab
         && let Some(mut table) = read_region(symoff as u64, nsyms as u64 * 16)
     {
         const N_STAB: u8 = 0xE0;
         const N_TYPE: u8 = 0x0E;
         const N_EXT: u8 = 0x01;
         const N_WEAK_REF: u16 = 0x0040;
+        // The string table, for the stub rebind; absent, every entry keeps to weakening.
+        let strings = read_region(stroff as u64, strsize as u64);
         let mut dirty = false;
         for entry in table.as_chunks_mut::<16>().0 {
             let n_type = entry[4];
             let n_desc = u16::from_le_bytes(entry[6..8].try_into().unwrap());
             let n_value = u64::from_le_bytes(entry[8..16].try_into().unwrap());
-            if n_type & N_STAB == 0
-                && n_type & N_TYPE == 0
-                && n_type & N_EXT != 0
-                && n_value == 0
-                && n_desc & N_WEAK_REF == 0
-                && ordinal_is_system(&libraries, (n_desc >> 8) as i64)
+            if n_type & N_STAB != 0
+                || n_type & N_TYPE != 0
+                || n_type & N_EXT == 0
+                || n_value != 0
+                || !ordinal_is_system(&libraries, (n_desc >> 8) as i64)
             {
+                continue;
+            }
+            // A tvOS-absent boot-path function: its ordinal becomes the main executable
+            // (0xFF = -1 in the n_desc high byte), agreeing with the chained-fixups
+            // rebind above, so lazy/stub binding finds the shell's stub too.
+            let n_strx = u32::from_le_bytes(entry[0..4].try_into().unwrap()) as usize;
+            let stub = strings.as_deref().is_some_and(|strings| {
+                pool_name(strings, n_strx)
+                    .is_some_and(|name| TVOS_STUB_SYMBOLS.contains(&name))
+            });
+            if stub {
+                let rebound = (n_desc & 0x00FF) | N_WEAK_REF | 0xFF00;
+                if rebound != n_desc {
+                    entry[6..8].copy_from_slice(&rebound.to_le_bytes());
+                    dirty = true;
+                }
+            } else if n_desc & N_WEAK_REF == 0 {
                 entry[6..8].copy_from_slice(&(n_desc | N_WEAK_REF).to_le_bytes());
                 dirty = true;
             }

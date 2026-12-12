@@ -382,11 +382,17 @@ struct ProbeCall {
     patched: CString,
     modules: CString,
     profile: CString,
+    /// `Documents`, for the boot thread's own fsync'd stage breadcrumbs: the last
+    /// stage before a death inside the host names whether the boot thread even
+    /// started (`play-probe-boot-enter`, the caller's) or reached the entry point
+    /// (`play-probe-boot-thread`, this thread's, written immediately before the call).
+    docs: std::path::PathBuf,
 }
 
 extern "C" fn probe_thread_main(arg: *mut c_void) -> *mut c_void {
     // SAFETY: `arg` is the `Box<ProbeCall>` `run_probe_boot` leaked for this thread, read once here. If the in-process quit ends this thread inside the host (`pthread_exit`), the box leaks.
     let call = unsafe { Box::from_raw(arg as *mut ProbeCall) };
+    play_stage(&call.docs, "play-probe-boot-thread");
     // SAFETY: the host's `int dm_host_probe_boot(const char *patched, const char *modules, const char *profile)`, with NUL-terminated strings owned by `call`. The guest runs on this thread.
     let r = unsafe {
         (call.boot)(
@@ -395,6 +401,7 @@ extern "C" fn probe_thread_main(arg: *mut c_void) -> *mut c_void {
             call.profile.as_ptr(),
         )
     };
+    play_stage(&call.docs, "play-probe-boot-thread-returned");
     let mut st = BOOT_STATE.lock().unwrap_or_else(|e| e.into_inner());
     st.returned = Some(r);
     BOOT_CV.notify_all();
@@ -977,6 +984,7 @@ impl DlopenBoot {
                 patched: p,
                 modules: m,
                 profile: pr,
+                docs: docs_root.clone(),
             },
             log,
         );
@@ -1061,6 +1069,7 @@ mod tests {
             patched: CString::new("/flat").unwrap(),
             modules: CString::new("main sdk").unwrap(),
             profile: CString::new("/profile.tsv").unwrap(),
+            docs: std::env::temp_dir(),
         }
     }
 

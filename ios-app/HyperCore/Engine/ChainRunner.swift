@@ -942,6 +942,14 @@ final class ChainRunner: ObservableObject {
             unsetenv("DM_AS_SIZE")
             setenv("DM_GUEST_FILE_DIR", caches.path, 1)
             setenv("DM_GUEST_FILE_MIN_FREE", "268435456", 1)
+            // iOS-only host features stay off on a TV, whatever env.txt or the game's
+            // settings carried over from the phone: MetalFX (no MetalFX framework on
+            // tvOS -- the present's scaler would weak-bind its classes to zero) and
+            // phone/touch haptics (no taptic engine, no touch pad). Controller
+            // rumble is the physical pad's own and is not touched here.
+            setenv("DM_PRESENT_UPSCALE", "off", 1)
+            setenv("DM_PHONE_HAPTICS", "0", 1)
+            setenv("DM_TOUCH_HAPTICS", "0", 1)
             LaunchBreadcrumb.markPlay("play-guest-file-env")
         }
         setenv("IBUILDER_DOCS_ROOT", Engine.documents.path, 1)
