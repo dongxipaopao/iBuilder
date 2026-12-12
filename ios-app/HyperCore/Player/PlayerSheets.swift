@@ -131,16 +131,23 @@ struct PlayerDiagnosticsSheet: View {
     @EnvironmentObject private var chain: ChainRunner
     @Environment(\.dismiss) private var dismiss
     @State private var shareURL: URL?
-    @State private var previous = RunJournal.previousRun() ?? RunJournal.lastVerdict
+    @State private var showTVLogShare = false
+    // Everything below is loaded once, off the first frame: this sheet used to run the
+    // previous-run classification (C calls), the RomFS header check, the shader-pack state
+    // and a log-file read synchronously inside `body`, and tapping Diagnostic on the TV
+    // vanished straight back to the home screen. The sheet now draws first, then fills in.
+    @State private var previous: RunJournal.Verdict?
+    @State private var romfsImported = false
+    @State private var shaderLine = "—"
+    @State private var freeLine = "—"
+    @State private var uiLogTail = ""
+    @State private var loaded = false
 
     private var m: [String: String] { ExportedGame.manifest ?? [:] }
     private func v(_ key: String) -> String { m[key].flatMap { $0.isEmpty ? nil : $0 } ?? "—" }
 
     var body: some View {
         let palette = game.map { CoverPalette.forItem(name: $0.name, iconData: $0.icon) } ?? .defaultFallback
-        // the RomFS.img the player imported (in extract/, or dropped at the root of Documents and moved in place at launch)
-        let romfsImported = ExportedGame.isValidFullRomfs(Engine.documents.appendingPathComponent("extract/RomFS.img"))
-            || ["RomFS.img", "romfs.img"].contains { ExportedGame.isValidFullRomfs(Engine.documents.appendingPathComponent($0)) }
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 HStack {
@@ -158,13 +165,8 @@ struct PlayerDiagnosticsSheet: View {
                     InfoRow(label: "Chaîne de shaders", value: String(v("shader_chain").prefix(12)), mono: true, tint: Theme.dim)
                     InfoRow(label: "Hôte", value: m["host"] == "ota" ? "OTA · \(v("host_label")) (\(String(v("host_sha").prefix(8))))" : String(localized: "intégré"), tint: Theme.dim)
                     InfoRow(label: "Fichiers du jeu", value: m["romfs"] == "full" ? String(localized: "dans l'IPA") : m["romfs"] == "reference" ? String(localized: "à placer dans Documents") : m["romfs"] == "absent" ? (romfsImported ? String(localized: "RomFS.img importé") : String(localized: "RomFS.img à importer")) : "—", tint: Theme.dim)
-                    InfoRow(label: "Shaders", value: !ExportedGame.shadersAbsent ? String(localized: "dans l'IPA")
-                            : { switch ExportedGame.shaderLibrary() {
-                                case .ready: return String(localized: "pack importé")
-                                case .tarWaiting: return String(localized: "pack en attente d'installation")
-                                case .missing: return String(localized: "pack à importer")
-                            } }(), tint: Theme.dim)
-                    InfoRow(label: "Libre sur cet \(DeviceCompat.deviceWord)", value: byteText(Engine.freeBytes), mono: true)
+                    InfoRow(label: "Shaders", value: shaderLine, tint: Theme.dim)
+                    InfoRow(label: "Libre sur cet \(DeviceCompat.deviceWord)", value: freeLine, mono: true)
                 })
                 if !LaunchBreadcrumb.history.isEmpty {
                     Theme.card(VStack(alignment: .leading, spacing: 6) {
@@ -181,25 +183,72 @@ struct PlayerDiagnosticsSheet: View {
                     Text("iOS a mis fin à la dernière partie (\(previous.kindText)) : \(previous.summary)")
                         .font(Theme.body(12)).foregroundStyle(Theme.warn).fixedSize(horizontal: false, vertical: true)
                 }
-                if !chain.lines.isEmpty { LogPane(title: "Dernière partie", source: .text(chain.lines.joined(separator: "\n")), maxLines: 40) }
-                LogPane(title: "Log de l'app", source: .file("gameapp.ui.log"), maxLines: 40)
+                if DeviceCompat.isTV {
+                    // No nested scroll panes / live file reads on the TV: plain tails, loaded once.
+                    if !chain.lines.isEmpty { tvLogCard(title: "Dernière partie", text: chain.lines.suffix(40).joined(separator: "\n")) }
+                    if !uiLogTail.isEmpty { tvLogCard(title: "Log de l'app", text: uiLogTail) }
+                } else {
+                    if !chain.lines.isEmpty { LogPane(title: "Dernière partie", source: .text(chain.lines.joined(separator: "\n")), maxLines: 40) }
+                    LogPane(title: "Log de l'app", source: .file("gameapp.ui.log"), maxLines: 40)
+                }
                 CapsuleButton(title: "Partager les logs", symbol: "square.and.arrow.up", kind: .secondary, height: TVLayout.size(46, tv: 70), font: TVLayout.size(14, tv: 21)) {
-                    shareURL = PlayerLogs.zip(name: game?.name ?? "Jeu")
+                    // On a TV the logs leave by QR code (`TVLogShare`): the phone downloads the zip.
+                    if ExportedGame.isTVPlayer { showTVLogShare = true }
+                    else { shareURL = PlayerLogs.zip(name: game?.name ?? "Jeu") }
                 }
             }
             .tvPanelContent()
         }
         .background(Theme.sheet.ignoresSafeArea())
         .preferredColorScheme(.dark)
+        .onAppear { load() }
         .tvPlayerPanel(item: $shareURL) { url in
-            // UIActivityViewController does not exist on tvOS (weak import binds to zero).
-            if DeviceCompat.isTV {
-                VStack(spacing: 12) {
-                    Text(verbatim: url.lastPathComponent).font(Theme.body(16, .semibold))
-                    Text(verbatim: url.path).font(Theme.body(13)).foregroundStyle(Theme.muted)
-                }.padding(Theme.inset)
+            ShareSheet(url: url)
+        }
+        .fullScreenCover(isPresented: $showTVLogShare) {
+            TVLogShareView(gameName: game?.name ?? "Jeu") { showTVLogShare = false }
+        }
+    }
+
+    private func tvLogCard(title: LocalizedStringKey, text: String) -> some View {
+        Theme.card(VStack(alignment: .leading, spacing: 6) {
+            SectionHeader(title: title)
+            Text(verbatim: text)
+                .font(.system(size: 15, design: .monospaced))
+                .foregroundStyle(Theme.muted)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        })
+    }
+
+    /// One pass, after the first frame: if this sheet ever dies again, the breadcrumb says
+    /// whether it died opening (`diag-open`) or loading (`diag-loaded` never reached).
+    private func load() {
+        guard !loaded else { return }
+        loaded = true
+        LaunchBreadcrumb.mark("diag-open")
+        previous = RunJournal.previousRun() ?? RunJournal.lastVerdict
+        Task.detached(priority: .userInitiated) {
+            let romfs = ExportedGame.isValidFullRomfs(Engine.documents.appendingPathComponent("extract/RomFS.img"))
+                || ["RomFS.img", "romfs.img"].contains { ExportedGame.isValidFullRomfs(Engine.documents.appendingPathComponent($0)) }
+            let shaders: String
+            if !ExportedGame.shadersAbsent {
+                shaders = String(localized: "dans l'IPA")
             } else {
-                ShareSheet(url: url)
+                switch ExportedGame.shaderLibrary() {
+                case .ready: shaders = String(localized: "pack importé")
+                case .tarWaiting: shaders = String(localized: "pack en attente d'installation")
+                case .missing: shaders = String(localized: "pack à importer")
+                }
+            }
+            let free = byteText(Engine.freeBytes)
+            let tail = RunJournal.tailText(Engine.documents.appendingPathComponent("gameapp.ui.log"), bytes: 32 * 1024)
+            let tailLines = tail.split(separator: "\n", omittingEmptySubsequences: false).suffix(40).joined(separator: "\n")
+            await MainActor.run {
+                romfsImported = romfs
+                shaderLine = shaders
+                freeLine = free
+                uiLogTail = tailLines
+                LaunchBreadcrumb.mark("diag-loaded")
             }
         }
     }
