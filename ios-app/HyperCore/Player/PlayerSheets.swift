@@ -146,9 +146,9 @@ struct PlayerDiagnosticsSheet: View {
 
     init(game: GameEntry?) {
         self.game = game
-        // Before `body` is ever evaluated: if building this view is what dies on the TV, the
-        // fsynced breadcrumb (LaunchBreadcrumb.mark) already says the sheet was reached.
-        LaunchBreadcrumb.mark("diag-open")
+        // Before `body` is ever evaluated, fsynced: if building this view is what dies on
+        // the TV, the history already says the sheet was reached (`diag-tap` -> `diag-open`).
+        LaunchBreadcrumb.noteHistory("diag-open")
     }
 
     private var m: [String: String] { ExportedGame.manifest ?? [:] }
@@ -176,6 +176,16 @@ struct PlayerDiagnosticsSheet: View {
                     InfoRow(label: "Shaders", value: shaderLine, tint: Theme.dim)
                     InfoRow(label: "Libre sur cet \(DeviceCompat.deviceWord)", value: freeLine, mono: true)
                 })
+                if let dead = LaunchBreadcrumb.previousDeadStage {
+                    Text(verbatim: "⚠️ 上次停在: \(dead)")
+                        .font(Theme.body(TVLayout.size(13, tv: 20), .semibold)).foregroundStyle(Theme.warn)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if let err = LaunchBreadcrumb.bootError {
+                    Text(verbatim: "⚠️ boot error: \(err)")
+                        .font(.system(size: TVLayout.size(12, tv: 18), design: .monospaced)).foregroundStyle(Theme.error)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 if !LaunchBreadcrumb.history.isEmpty {
                     Theme.card(VStack(alignment: .leading, spacing: 6) {
                         SectionHeader(title: "启动阶段", caption: LaunchBreadcrumb.currentStage ?? "")
@@ -238,7 +248,7 @@ struct PlayerDiagnosticsSheet: View {
     private func load() {
         guard !loaded else { return }
         loaded = true
-        LaunchBreadcrumb.mark("diag-load")
+        LaunchBreadcrumb.noteHistory("diag-load")
         // Everything that touches the disk or the Rust core runs off the main thread, the
         // previous-run classification included: it used to run here, in `onAppear`, and the
         // sheet died before its first frame on the TV with no breadcrumb to show for it.
@@ -267,7 +277,7 @@ struct PlayerDiagnosticsSheet: View {
                 shaderLine = shaders
                 freeLine = free
                 uiLogTail = tailLines
-                LaunchBreadcrumb.mark("diag-loaded")
+                LaunchBreadcrumb.noteHistory("diag-loaded")
             }
         }
     }
