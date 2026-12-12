@@ -8,8 +8,32 @@ enum Engine {
 
     // MARK: - Where the chain works
 
+    /// The writable root every chain file lives under. On a TV there is no Documents
+    /// directory: `.documentDirectory` there is not a place the app can rely on writing
+    /// (the exported player wrote `gameapp.config` through it and the chain still
+    /// returned rc=2, "no extract_out", on device), so a TV uses Caches explicitly --
+    /// the one writable directory tvOS guarantees. iOS is unchanged.
     static var documents: URL {
-        fm.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        if DeviceCompat.isTV {
+            return fm.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+        }
+        return fm.urls(for: .documentDirectory, in: .userDomainMask)[0]
+    }
+
+    /// Every root a `gameapp.config` may be looked for under, the primary first:
+    /// `documents`, then Caches and the raw `.documentDirectory` when they differ.
+    /// The config is mirrored to all of them (ChainRunner.writeConfig) and the C shim
+    /// probes them in the same spirit, so writer and reader cannot disagree about
+    /// where the config is on any platform.
+    static var configRoots: [URL] {
+        var roots: [URL] = []
+        for url in [documents,
+                    fm.urls(for: .cachesDirectory, in: .userDomainMask)[0],
+                    fm.urls(for: .documentDirectory, in: .userDomainMask)[0]]
+        where !roots.contains(where: { $0.path == url.path }) {
+            roots.append(url)
+        }
+        return roots
     }
 
     static var gamesDir: URL { documents.appendingPathComponent("games", isDirectory: true) }
