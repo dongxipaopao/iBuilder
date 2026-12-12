@@ -155,6 +155,8 @@ fn use_previous_engine(ctx: &mut Ctx, chain: &str) {
 /// 3 nothing to boot, 4 the boot was refused: the game has no shader library and this launch could not build it, 131 / 130 a pause / a cancel during that stage 3: not booted). The Python returned 0 for a boot that did not run (review r3 §5.2): a
 /// caller that decides on the code took it for a game that ran.
 pub fn boot_only(ctx: &mut Ctx) -> i32 {
+    crate::sys::signals::note_step("boot-only-checks");
+    ctx.chain_log.line("[gameapp] step: boot-only-checks");
     crate::sys::boot::set_marker_host(None); // this boot's engine is decided below
     if ctx.adapters.boot.is_none() {
         ctx.log("boot-only: no boot host in this build (the dlopen adapter is not registered)");
@@ -262,9 +264,10 @@ pub fn boot_only(ctx: &mut Ctx) -> i32 {
         "  modules='{modules}' profile={profile} romfs={}",
         ctx.cfg.get_or("romfs", "")
     ));
+    release_memory("before-boot", &*ctx.log, &*ctx.mem);
     crate::sys::signals::note_step("ensure-shaders");
     ctx.chain_log.line("[gameapp] step: ensure-shaders");
-    release_memory("before-boot", &*ctx.log, &*ctx.mem);
+    crate::sys::boot::play_stage(&ctx.docs.root(), "play-boot-only-shaders");
     // A framework built before stage 3 could translate (or a stage 3 that did not finish) leaves a game with no library: build it here, in this launch that rewrote nothing, rather than boot
     // a game that draws nothing. A library that cannot be built refuses the boot (review r4 §4.1: its result was not looked at, and the guest started with no library).
     // Fast-boot partial packs (or packs built under earlier split/DLC/AIR settings) are playable as-is and must not be rebuilt here because ExeFS is removed after build.
@@ -320,11 +323,9 @@ pub fn boot_only(ctx: &mut Ctx) -> i32 {
     {
         write_launcher_settings(ctx, &flat); // none yet, or written by an app with another settings catalogue
     }
-    crate::sys::signals::note_step("prepare-boot");
-    ctx.chain_log.line("[gameapp] step: prepare-boot");
+    crate::sys::boot::play_stage(&ctx.docs.root(), "play-prepare-boot");
     prepare_boot(ctx);
-    crate::sys::signals::note_step("run-boot");
-    ctx.chain_log.line("[gameapp] step: run-boot");
+    crate::sys::boot::play_stage(&ctx.docs.root(), "play-run-boot");
     write_stage(&ctx.docs, 5, 5, BOOT_STAGE_TEXT, Some(&*ctx.log));
     // The request STAYS, as `attempted`, until the boot has come back: a boot that dies in its first second leaves it for the next tap, instead of a launch with nothing to resume.
     boot_only_mark_attempted(ctx);
