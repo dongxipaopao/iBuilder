@@ -806,11 +806,11 @@ impl DlopenBoot {
             log.line(&format!(
                 "[gameapp] as-reserve: first boot after a build in this session, ceiling {:.2} GB at launch: {}",
                 ceiling as f64 / 1_073_741_824.0,
-                crate::sys::signals::note_step("boot-reserve-decision");
-        log.line("[gameapp] step: boot-reserve-decision");
-        if do_reserve { "the block goes in after the dlopen" } else { "no block" }
+                if do_reserve { "the block goes in after the dlopen" } else { "no block" }
             ));
         }
+        crate::sys::signals::note_step("boot-reserve");
+        log.line("[gameapp] step: boot-reserve");
         if do_reserve {
             // the low-ceiling case: the block goes in now that the framework has landed; what it sets is put back after an in-process quit (env::restore_boot_env)
             for k in ["DM_AS_AT", "DM_ALIAS_SIZE", "DM_AS_SIZE"] {
