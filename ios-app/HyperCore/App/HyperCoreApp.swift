@@ -42,6 +42,8 @@ struct HyperCoreApp: App {
     init() { Self.performLaunchInit() }
 
     static func performLaunchInit() {
+        // Before anything overwrites the breadcrumb: the stage the PREVIOUS launch died at.
+        LaunchBreadcrumb.capturePrevious()
         // The C shim and the Rust core must read the same documents root the Swift
         // side writes: on tvOS .documentDirectory is Library/Caches, not
         // $HOME/Documents, and the shim guessing Documents found no

@@ -25,11 +25,28 @@ struct PlayerRoot: View {
                 ShaderPrep.shared.setBusy(busy)
             }
             .fullScreenCover(item: $playing) { game in
-                PlayerView(title: game.name, gameID: game.id, failure: chain.playFailure) {
-                    if chain.playFailure != nil {
-                        playing = nil
+                // On a TV the full PlayerView (amiibo sheet, tap gestures, gamepad overlay
+                // monitor, HUD pills, alert) is a minefield of iOS-only symbols that weak-bind
+                // to zero in the tvOS retarget: evaluating one on cover presentation vanishes
+                // the app before any boot code runs. The TV gets the bare surface + boot
+                // overlay only; controllers are the host's business there.
+                Group {
+                    if DeviceCompat.isTV {
+                        TVPlayerView(gameID: game.id, failure: chain.playFailure) {
+                            if chain.playFailure != nil {
+                                playing = nil
+                            } else {
+                                Engine.quitGame { playing = nil }
+                            }
+                        }
                     } else {
-                        Engine.quitGame { playing = nil }
+                        PlayerView(title: game.name, gameID: game.id, failure: chain.playFailure) {
+                            if chain.playFailure != nil {
+                                playing = nil
+                            } else {
+                                Engine.quitGame { playing = nil }
+                            }
+                        }
                     }
                 }
                 .onAppear {
@@ -38,6 +55,7 @@ struct PlayerRoot: View {
                     GameLayerRegistry.requestedMode = Engine.metalFXRequestedMode(word: game.flags, gameID: game.id)
                     _ = Saves.snapshot(titleID: game.id, origin: .auto)
                     LaunchBreadcrumb.markPlay("play-snapshot")
+                    LaunchBreadcrumb.clearBootError()
                     chain.play(game: game)
                 }
             }
@@ -46,12 +64,20 @@ struct PlayerRoot: View {
 
     private func start(_ game: GameEntry) {
         LaunchBreadcrumb.markPlay("play-tap")
-        guard game.built else { return }
+        func blocked(_ stage: String, _ why: String) {
+            LaunchBreadcrumb.markPlay(stage)
+            RunJournal.app("play blocked: \(why)")
+            NotificationCenter.default.post(name: Notification.Name("GameAppPlayBlocked"), object: why)
+        }
+        guard game.built else { blocked("play-blocked-no-framework", "framework missing in bundle"); return }
         shaderPack.refresh()
         // an export without its shaders is never booted blind: the card on the home screen asks for the pack
-        guard shaderPack.ready else { return }
-        guard !ExportedGame.romfsAbsent || ExportedGame.ensureRomfsInPlace() else { return }
-        guard PlayerHome.missingContainerPaths().isEmpty && !PlayerHome.requiresKeys() else { return }
+        guard shaderPack.ready else { blocked("play-blocked-shaders", "shader pack not ready"); return }
+        guard !ExportedGame.romfsAbsent || ExportedGame.ensureRomfsInPlace() else { blocked("play-blocked-romfs", "RomFS.img missing"); return }
+        let missing = PlayerHome.missingContainerPaths()
+        guard missing.isEmpty else { blocked("play-blocked-container", "missing container: \(missing.joined(separator: ", "))"); return }
+        guard !PlayerHome.requiresKeys() else { blocked("play-blocked-keys", "prod.keys missing"); return }
+        LaunchBreadcrumb.markPlay("play-present-cover")
         HeatGate.shared.gate(game.name) { playing = game }
     }
 }
@@ -110,6 +136,7 @@ struct PlayerHome: View {
     @State private var showTVLogShare = false
     @State private var didAutoPresentTVImport = false
     @State private var playAfterTVImport = false
+    @State private var playBlocked: String?
     @Environment(\.scenePhase) private var scenePhase
 
     enum Panel: String, Identifiable { case saves, settings, diagnostics; var id: String { rawValue } }
@@ -152,10 +179,24 @@ struct PlayerHome: View {
 
                             statusPill(game: game, palette: palette)
                             if let dead = LaunchBreadcrumb.previousDeadStage {
-                                Text(verbatim: "⚠️ previous launch stopped at: \(dead)")
-                                    .font(Theme.body(12, .semibold))
+                                Text(verbatim: "⚠️ 上次停在: \(dead)")
+                                    .font(Theme.body(TVLayout.size(12, tv: 20), .semibold))
                                     .foregroundStyle(Theme.warn)
                                     .multilineTextAlignment(.center)
+                            }
+                            if let err = LaunchBreadcrumb.bootError {
+                                Text(verbatim: "⚠️ boot error: \(err)")
+                                    .font(.system(size: TVLayout.size(11, tv: 17), design: .monospaced))
+                                    .foregroundStyle(Theme.error)
+                                    .multilineTextAlignment(.center)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                            if let blocked = playBlocked {
+                                Text(verbatim: "⚠️ Play 未启动: \(blocked)")
+                                    .font(Theme.body(TVLayout.size(12, tv: 20), .semibold))
+                                    .foregroundStyle(Theme.error)
+                                    .multilineTextAlignment(.center)
+                                    .fixedSize(horizontal: false, vertical: true)
                             }
                         }
 
@@ -268,6 +309,9 @@ struct PlayerHome: View {
             syncGamepad()
         }
         .onDisappear { PlayerGamepadHelper.shared.detach() }
+        .onReceive(NotificationCenter.default.publisher(for: Notification.Name("GameAppPlayBlocked"))) { note in
+            playBlocked = note.object as? String
+        }
         .onChange(of: isPlaying) { _, _ in syncGamepad() }
         .onChange(of: scenePhase) { _, p in if p == .active { refresh() } }
         .onChange(of: chain.running) { _, _ in refresh() }
@@ -978,4 +1022,25 @@ private final class PlayerGamepadHelper {
         }
     }
     #endif
+}
+
+
+/// The bare TV player: the Metal surface and the boot overlay, nothing else. Every extra
+/// SwiftUI/UIKit symbol the phone player evaluates is a weak-import-to-zero risk in the
+/// tvOS retarget, and none of it (touch pad, amiibo, HUD, tap controls) exists on a TV.
+struct TVPlayerView: View {
+    let gameID: String?
+    var failure: String? = nil
+    let onQuit: () -> Void
+    @StateObject private var screen = GameScreenModel()
+
+    var body: some View {
+        ZStack {
+            GameScreen(model: screen, gameID: gameID, onQuit: onQuit)
+                .ignoresSafeArea()
+            BootOverlay(onDisplay: screen.onDisplay, failure: failure)
+        }
+        .background(Color.black.ignoresSafeArea())
+        .onAppear { LaunchBreadcrumb.markPlay("play-tv-view") }
+    }
 }
