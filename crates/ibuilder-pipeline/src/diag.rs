@@ -140,7 +140,9 @@ pub fn start(ctx: &Ctx) {
         last_stage_at: Instant::now(),
     });
     drop(g);
+    crate::sys::signals::note_step("diag-mem");
     let m = ctx.mem.mem();
+    crate::sys::signals::note_step("diag-event");
     event(
         "chain",
         json!({

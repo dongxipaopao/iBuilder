@@ -31,6 +31,8 @@ final class DynamicScaleGovernor {
     #endif
 
     private static func procAvailableMemory() -> Int {
+        // tvOS: the weak-imported iOS symbol binds to zero there; calling it jumps to 0.
+        if DeviceCompat.isTV { return 0 }
         #if os(iOS)
         return os_proc_available_memory()
         #else
@@ -47,9 +49,10 @@ final class DynamicScaleGovernor {
     }
 
     static func wants120Hz() -> Bool {
+        // No low-power mode on a TV (and no 120 Hz output): never evaluate the properties there.
+        guard !DeviceCompat.isTV else { return false }
         let maxHz = screenMaxHz()
-        // No low-power mode on a TV (and no 120 Hz output): never evaluate the property there.
-        guard !DeviceCompat.isTV, maxHz >= 120, !ProcessInfo.processInfo.isLowPowerModeEnabled else { return false }
+        guard maxHz >= 120, !ProcessInfo.processInfo.isLowPowerModeEnabled else { return false }
         if let link = getenv("DM_PRESENT_LINK").map({ String(cString: $0) }), link == "0" || link == "1" {
             return false
         }

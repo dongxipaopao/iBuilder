@@ -934,6 +934,7 @@ final class ChainRunner: ObservableObject {
             // Unconditional on a TV: env.txt was applied at launch and may carry
             // DM_GUEST_FILE=0 (an iPhone tuning), which would silently undo the
             // file backing and let jetsam kill the game at the ~2 GB cap.
+            setenv("IBUILDER_TV", "1", 1)
             setenv("DM_GUEST_FILE", "1", 1)
             // No anonymous guest block on a TV: a DM_AS_AT/DM_ALIAS_SIZE from env.txt
             // would make the host MAP_FIXED its pool into RAM and jetsam at ~2 GB.

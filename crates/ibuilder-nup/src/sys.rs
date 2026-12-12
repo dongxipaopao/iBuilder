@@ -24,7 +24,10 @@ pub fn free_bytes_strict(path: &Path) -> Option<u64> {
 pub fn free_bytes(path: &Path) -> Option<u64> {
     let strict = free_bytes_strict(path);
     #[cfg(target_vendor = "apple")]
-    if let Some(i) = important_usage_bytes(path) {
+    // tvOS player: the important-usage key weak-binds to zero there; statvfs only.
+    if std::env::var_os("IBUILDER_TV").is_none_or(|v| v != "1")
+        && let Some(i) = important_usage_bytes(path)
+    {
         return Some(strict.unwrap_or(0).max(i as u64));
     }
     strict
