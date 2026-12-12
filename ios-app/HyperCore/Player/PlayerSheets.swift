@@ -166,6 +166,14 @@ struct PlayerDiagnosticsSheet: View {
                             } }(), tint: Theme.dim)
                     InfoRow(label: "Libre sur cet \(DeviceCompat.deviceWord)", value: byteText(Engine.freeBytes), mono: true)
                 })
+                if !LaunchBreadcrumb.history.isEmpty {
+                    Theme.card(VStack(alignment: .leading, spacing: 6) {
+                        SectionHeader(title: "启动阶段", caption: LaunchBreadcrumb.currentStage ?? "")
+                        ForEach(Array(LaunchBreadcrumb.history.enumerated()), id: \.offset) { _, line in
+                            Text(verbatim: line).font(.system(size: TVLayout.size(12, tv: 18), design: .monospaced)).foregroundStyle(Theme.muted)
+                        }
+                    })
+                }
                 if let missing = PlayerHome.missingGameFiles() {
                     Text(missing).font(Theme.body(12)).foregroundStyle(Theme.warn).fixedSize(horizontal: false, vertical: true)
                 }
