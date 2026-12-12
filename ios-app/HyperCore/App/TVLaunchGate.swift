@@ -11,6 +11,7 @@ import SwiftUI
 /// the leftover stage at the top. Only when every step is done does the player home appear.
 struct TVLaunchGate: View {
     @State private var stage = "tv-gate"
+    @State private var stageSince = Date()
     @State private var done = false
 
     var body: some View {
@@ -25,9 +26,19 @@ struct TVLaunchGate: View {
                         .font(.system(size: 28, weight: .semibold))
                         .foregroundStyle(.orange)
                 }
-                Text(verbatim: "starting: \(stage)")
-                    .font(.system(size: 28, design: .monospaced))
-                    .foregroundStyle(.secondary)
+                TimelineView(.periodic(from: .now, by: 1)) { ctx in
+                    let secs = max(0, Int(ctx.date.timeIntervalSince(stageSince)))
+                    VStack(spacing: 10) {
+                        Text(verbatim: "starting: \(stage)  (\(secs)s)")
+                            .font(.system(size: 28, design: .monospaced))
+                            .foregroundStyle(.secondary)
+                        if secs >= 20 {
+                            Text(verbatim: "still on this step after \(secs)s — screenshot this screen")
+                                .font(.system(size: 24, weight: .semibold))
+                                .foregroundStyle(.yellow)
+                        }
+                    }
+                }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Color.black)
@@ -39,12 +50,14 @@ struct TVLaunchGate: View {
     private func runSteps() async {
         for (name, step) in HyperCoreApp.launchSteps {
             stage = name
+            stageSince = Date()
             LaunchBreadcrumb.mark(name)
             // Let the stage actually reach the screen before the step it names can kill the app.
             try? await Task.sleep(nanoseconds: 200_000_000)
             step()
         }
         stage = "player-root"
+        stageSince = Date()
         LaunchBreadcrumb.mark("player-root")
         try? await Task.sleep(nanoseconds: 200_000_000)
         done = true

@@ -188,6 +188,9 @@ struct BootOverlay: View {
                     }
                     Text(progress.title).font(Theme.display(17, .bold)).foregroundStyle(.white)
                         .monospacedDigit()
+                    if let stage = LaunchBreadcrumb.currentStage {
+                        Text(verbatim: "stage: \(stage)").font(.system(size: 12, design: .monospaced)).foregroundStyle(Color.white.opacity(0.7))
+                    }
                     Text(progress.detail).font(Theme.body(13)).foregroundStyle(Color.white.opacity(0.85))
                         .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
                     if let f = progress.pipelineFraction, let line = progress.pipelineLine {

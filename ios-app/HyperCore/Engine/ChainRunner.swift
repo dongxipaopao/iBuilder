@@ -922,17 +922,33 @@ final class ChainRunner: ObservableObject {
             let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
                 .appendingPathComponent("guest-mem", isDirectory: true)
             try? FileManager.default.createDirectory(at: caches, withIntermediateDirectories: true)
-            if getenv("DM_GUEST_FILE") == nil { setenv("DM_GUEST_FILE", "1", 1) }
-            if getenv("DM_GUEST_FILE_DIR") == nil { setenv("DM_GUEST_FILE_DIR", caches.path, 1) }
-            if getenv("DM_GUEST_FILE_MIN_FREE") == nil { setenv("DM_GUEST_FILE_MIN_FREE", "268435456", 1) }
+            // Unconditional on a TV: env.txt was applied at launch and may carry
+            // DM_GUEST_FILE=0 (an iPhone tuning), which would silently undo the
+            // file backing and let jetsam kill the game at the ~2 GB cap.
+            setenv("DM_GUEST_FILE", "1", 1)
+            setenv("DM_GUEST_FILE_DIR", caches.path, 1)
+            setenv("DM_GUEST_FILE_MIN_FREE", "268435456", 1)
             LaunchBreadcrumb.markPlay("play-guest-file-env")
         }
         setenv("IBUILDER_DOCS_ROOT", Engine.documents.path, 1)
         LaunchBreadcrumb.markPlay("play-run-chain")
+        // Heartbeat during the boot too (builds already had one): if jetsam or the
+        // watchdog kills the game, the chain log's last beat names the stage, the
+        // memory line and the thermal state at the kill.
+        beatTask?.cancel()
+        beatTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 20_000_000_000)
+                if Task.isCancelled { break }
+                await MainActor.run { RunJournal.beat(self?.stageText ?? "") }
+            }
+        }
         Task.detached(priority: .userInitiated) {
             let rc = gameapp_run_chain()
             LaunchBreadcrumb.markPlay("play-chain-returned-\(rc)")
             await MainActor.run {
+                self.beatTask?.cancel()
+                self.beatTask = nil
                 // the chain came back, so this process was not killed: the marker goes even on a path of the chain that left it
                 if RunJournal.running { RunJournal.finish() }
                 PerfMeter.shared.stop()

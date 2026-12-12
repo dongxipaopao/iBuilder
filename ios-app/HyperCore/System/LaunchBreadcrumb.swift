@@ -11,6 +11,7 @@ import Foundation
 /// never landed diagnoses nothing. `mark` synchronizes so the stage survives an instant death.
 enum LaunchBreadcrumb {
     private static let defaultsKey = "launch-stage"
+    private static let historyKey = "launch-stage-history"
     private static var file: URL {
         FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
             .appendingPathComponent(".diag/launch-stage.txt")
@@ -35,8 +36,22 @@ enum LaunchBreadcrumb {
         mark(stage)
     }
 
+    /// The last stages this and previous launches reached, oldest first, each
+    /// "HH:mm:ss stage": one screenshot of Diagnostics then shows exactly where a
+    /// launch or a Play stopped (gate step, play-chain, guest-file env, first frame).
+    static var history: [String] {
+        UserDefaults.standard.stringArray(forKey: historyKey) ?? []
+    }
+
+    static var currentStage: String? { UserDefaults.standard.string(forKey: defaultsKey) }
+
     static func mark(_ stage: String) {
         UserDefaults.standard.set(stage, forKey: defaultsKey)
+        let f = DateFormatter()
+        f.dateFormat = "HH:mm:ss"
+        var h = history
+        h.append("\(f.string(from: Date())) \(stage)")
+        UserDefaults.standard.set(Array(h.suffix(16)), forKey: historyKey)
         UserDefaults.standard.synchronize()
         let url = file
         try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
