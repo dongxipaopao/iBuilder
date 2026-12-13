@@ -239,12 +239,8 @@ struct TVPlayerButtonStyle: ButtonStyle {
         var body: some View {
             configuration.label
                 .opacity(configuration.isPressed ? 0.85 : 1)
-                .scaleEffect(isFocused ? 1.04 : 1)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .strokeBorder(isFocused ? Color.white.opacity(0.9) : Color.clear, lineWidth: 3)
-                )
-                .shadow(color: isFocused ? .black.opacity(0.45) : .clear, radius: 12, y: 6)
+                .scaleEffect(isFocused ? 1.05 : 1)
+                .shadow(color: isFocused ? .black.opacity(0.5) : .clear, radius: 16, y: 8)
                 .animation(.easeInOut(duration: 0.15), value: isFocused)
         }
     }

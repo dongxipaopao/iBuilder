@@ -431,20 +431,68 @@ pub const STACK_FLOOR: u64 = 0x800_0000;
 /// would not grow (the old shrink order is then at least as good). Everwarder on a TV: reserve 5 GiB / alias 1.25 GiB / stack 256 MB, a 6 GiB
 /// hole and a 0x82918000 framework span give a 3.875 GiB block with a 2.5 GiB alias region and a 1 GiB heap region.
 pub fn rebalance(reserve: u64, alias: u64, stack: u64, hole: u64, framework_span: u64) -> Option<(u64, u64, u64)> {
+    rebalance_learned(reserve, alias, stack, hole, framework_span, None)
+}
+
+/// [`rebalance`] with what the last boot proved the game needs. The two ways a game uses the block fight over the same 3.875 GiB:
+/// Unity (Everwarder) maps gigabytes of alias region and leaves the presized heap untouched, while a heap-setting game (Mario Tennis
+/// Aces, 0.3.23 TV log) dies at `nninitStartup` with `SetHeapSize OOM: req 0xc9400000 > cap 0x40000000` when the heap region gave
+/// way to the alias region. `heap_need` is that request from the previous guest log: when present and above the floor, the heap
+/// region keeps it (rounded up to the 128 MB steps, never above the profile's own heap) and the alias region takes what is left,
+/// down to its 256 MB floor. Without it the alias-priority layout stands.
+pub fn rebalance_learned(
+    reserve: u64,
+    alias: u64,
+    stack: u64,
+    hole: u64,
+    framework_span: u64,
+    heap_need: Option<u64>,
+) -> Option<(u64, u64, u64)> {
     if reserve == 0 || alias == 0 || alias >= reserve || stack >= reserve {
         return None;
     }
     let heap = reserve.checked_sub(FRONT.checked_add(stack)?.checked_add(alias)?)?;
-    if heap <= HEAP_FLOOR {
-        return None;
-    }
     let fit = hole.checked_sub(framework_span)? & !(STACK_FLOOR - 1);
     if fit >= reserve {
         return None; // the profile's block fits beside the framework: nothing to rebalance
     }
     let stack = stack.min(STACK_FLOOR);
+    if let Some(need) = heap_need.filter(|n| *n > HEAP_FLOOR) {
+        let heap_new = need
+            .checked_add(STACK_FLOOR - 1)?
+            & !(STACK_FLOOR - 1);
+        let heap_new = heap_new.min(heap);
+        let alias_new = fit.checked_sub(FRONT + stack + heap_new)?;
+        if alias_new >= 0x1000_0000 {
+            return Some((fit, alias_new, stack));
+        }
+        // even the alias floor does not fit beside the proven heap: alias floor, heap takes the rest (the most either can get)
+        let alias_new = 0x1000_0000;
+        let heap_max = fit.checked_sub(FRONT + stack + alias_new)?;
+        if heap_max > HEAP_FLOOR {
+            return Some((fit, alias_new, stack));
+        }
+        return None;
+    }
+    if heap <= HEAP_FLOOR {
+        return None;
+    }
     let alias_new = fit.checked_sub(FRONT + stack + HEAP_FLOOR)?;
     (alias_new > alias).then_some((fit, alias_new, stack))
+}
+
+/// The heap size the previous boot proved this game asks for: the last `SetHeapSize OOM: req 0x...` in the guest log's tail.
+pub fn learned_heap_need(guest_log: &Path) -> Option<u64> {
+    let bytes = std::fs::read(guest_log).ok()?;
+    let tail = &bytes[bytes.len().saturating_sub(2 << 20)..];
+    let marker = b"SetHeapSize OOM: req 0x";
+    let at = tail.windows(marker.len()).rposition(|w| w == marker)?;
+    let hex: String = tail[at + marker.len()..]
+        .iter()
+        .take_while(|b| b.is_ascii_hexdigit())
+        .map(|b| *b as char)
+        .collect();
+    u64::from_str_radix(&hex, 16).ok()
 }
 
 /// The address-space span a Mach-O image will occupy when dyld maps it: the highest segment end less the lowest segment start (the framework's
@@ -488,7 +536,7 @@ pub fn framework_span(path: &Path) -> Option<u64> {
 /// Rebalance the profile file itself to this launch's hole (see the module doc): before the dlopen, so the engine and `reserve_block` read the
 /// same numbers. The original values ride in a `# as-rebalance orig ...` comment, so a second boot in a process whose profile was not rendered
 /// again rebalances from the original profile, not from last boot's fit. Returns whether the profile was rewritten.
-pub fn rebalance_profile(profile: &Path, framework: &Path, say: &dyn Fn(&str)) -> bool {
+pub fn rebalance_profile(profile: &Path, framework: &Path, guest_log: Option<&Path>, say: &dyn Fn(&str)) -> bool {
     let Ok(text) = std::fs::read_to_string(profile) else {
         return false;
     };
@@ -515,7 +563,8 @@ pub fn rebalance_profile(profile: &Path, framework: &Path, say: &dyn Fn(&str)) -
     // the engine's block carries mem_alias_align's padding on top of the profile's reserve (memfit::guest_block): it comes out of the hole too
     let pad = (profile_hex(profile, "mem_alias_align") - 0x4000).max(0) as u64;
     let hole = hole.saturating_sub(pad);
-    let Some((fit, alias_new, stack_new)) = rebalance(reserve, alias, stack, hole, span) else {
+    let heap_need = guest_log.and_then(learned_heap_need);
+    let Some((fit, alias_new, stack_new)) = rebalance_learned(reserve, alias, stack, hole, span, heap_need) else {
         return false;
     };
     let heap_new = fit - FRONT - stack_new - alias_new;
@@ -558,7 +607,8 @@ pub fn rebalance_profile(profile: &Path, framework: &Path, say: &dyn Fn(&str)) -
     }
     let g = |v: u64| v as f64 / 1_073_741_824.0;
     say(&format!(
-        "[gameapp] as-rebalance: the profile's {:.2} GB block cannot fit beside the framework's {:.2} GB span in this process's {:.2} GB hole (in either order), so the heap region gives way: block {:.2} GB, alias {:.2} GB instead of {:.2} GB, heap {:.2} GB, stack {:.2} GB",
+        "[gameapp] as-rebalance: the profile's {:.2} GB block cannot fit beside the framework's {:.2} GB span in this process's {:.2} GB hole (in either order), {}: block {:.2} GB, alias {:.2} GB instead of {:.2} GB, heap {:.2} GB, stack {:.2} GB",
+        if heap_need.is_some_and(|n| n > HEAP_FLOOR) { "the last boot proved the game sets a heap that size, so the alias region gives way" } else { "so the heap region gives way" },
         g(reserve), g(span), g(hole), g(fit), g(alias_new), g(alias), g(heap_new), g(stack_new)
     ));
     true
@@ -714,6 +764,27 @@ mod tests {
         assert_eq!(
             rebalance(0x1_4000_0000, 0x5000_0000, 0x1000_0000, 0xc000_0000, 0x8291_8000),
             None
+        );
+    }
+
+    #[test]
+    fn rebalance_learned_keeps_the_heap_a_game_proved_it_sets() {
+        // Mario Tennis Aces on Apple TV (0.3.23 log): profile reserve 4.75 GiB / alias 1 GiB / stack 256 MB (heap 3.375 GiB), the
+        // alias-priority rebalance left a 1 GiB heap region and the game died at nninitStartup: SetHeapSize OOM req 0xc9400000.
+        // Learned, the heap region keeps 3.25 GiB and the alias region takes the 256 MB that is left.
+        assert_eq!(
+            rebalance_learned(0x1_3000_0000, 0x4000_0000, 0x1000_0000, 0x1_8000_0000, 0x8291_8000, Some(0xc940_0000)),
+            Some((0xf800_0000, 0x1000_0000, 0x800_0000))
+        );
+        // no proven heap: the Everwarder alias-priority layout stands
+        assert_eq!(
+            rebalance_learned(0x1_4000_0000, 0x5000_0000, 0x1000_0000, 0x1_8000_0000, 0x8291_8000, None),
+            Some((0xf800_0000, 0xa000_0000, 0x800_0000))
+        );
+        // a proven heap at or below the floor changes nothing
+        assert_eq!(
+            rebalance_learned(0x1_4000_0000, 0x5000_0000, 0x1000_0000, 0x1_8000_0000, 0x8291_8000, Some(0x2000_0000)),
+            Some((0xf800_0000, 0xa000_0000, 0x800_0000))
         );
     }
 

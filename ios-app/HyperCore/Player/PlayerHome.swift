@@ -53,10 +53,17 @@ struct PlayerRoot: View {
                     LaunchBreadcrumb.markPlay("play-cover")
                     // same order as the app's player: the present path first, a snapshot of the save, then the boot
                     GameLayerRegistry.requestedMode = Engine.metalFXRequestedMode(word: game.flags, gameID: game.id)
-                    _ = Saves.snapshot(titleID: game.id, origin: .auto)
-                    LaunchBreadcrumb.markPlay("play-snapshot")
-                    LaunchBreadcrumb.clearBootError()
-                    chain.play(game: game)
+                    if chain.running {
+                        // Resuming a game that never stopped (Menu dismissed the cover
+                        // under it): re-attach the new screen's layer, do not reboot.
+                        LaunchBreadcrumb.markPlay("play-resume")
+                        Task { _ = await GameLayerRegistry.attach() }
+                    } else {
+                        _ = Saves.snapshot(titleID: game.id, origin: .auto)
+                        LaunchBreadcrumb.markPlay("play-snapshot")
+                        LaunchBreadcrumb.clearBootError()
+                        chain.play(game: game)
+                    }
                 }
             }
             .modifier(HeatAlert())
@@ -64,6 +71,7 @@ struct PlayerRoot: View {
 
     private func start(_ game: GameEntry) {
         LaunchBreadcrumb.markPlay("play-tap")
+        if chain.running { playing = game; return }   // resume the running game, no reboot
         func blocked(_ stage: String, _ why: String) {
             LaunchBreadcrumb.markPlay(stage)
             RunJournal.app("play blocked: \(why)")
@@ -127,6 +135,7 @@ struct PlayerHome: View {
     @State private var shareURL: URL?
     @State private var logsMessage: String?
     @State private var showGuide = false
+    @FocusState private var playFocused: Bool
     @State private var hasGuide = false
     /// The tvOS player's RomFS.img network import page (`TVRomfsImport`); only ever presented when
     /// `ExportedGame.isTVPlayer`, so an iOS player never sees it.
@@ -152,7 +161,7 @@ struct PlayerHome: View {
 
     private var canPlay: Bool {
         guard let game else { return false }
-        return game.built && !chain.running && DeviceCompat.canRun && shaderPack.ready && gameFilesReady
+        return game.built && DeviceCompat.canRun && shaderPack.ready && gameFilesReady   // chain.running = resume, still tappable
     }
 
     var body: some View {
@@ -219,8 +228,8 @@ struct PlayerHome: View {
 
                         VStack(spacing: 8) {
                             Button { play(game) } label: {
-                                Label(chain.running ? "En cours…" : "Jouer", systemImage: "play.fill")
-                                    .font(Theme.display(TVLayout.size(19, tv: 28), .bold))
+                                Label(chain.running ? "继续游戏" : "Jouer", systemImage: "play.fill")
+                                    .font(Theme.display(TVLayout.size(19, tv: 32), .bold))
                                     .foregroundStyle(canPlay ? palette.onPrimary : Theme.dim)
                                     .frame(maxWidth: .infinity)
                                     .frame(height: TVLayout.size(58, tv: 88))
@@ -231,6 +240,7 @@ struct PlayerHome: View {
                             }
                             .tvPlayerButtonStyle()
                             .disabled(!canPlay)
+                            .focused($playFocused)
                             .accessibilityIdentifier("primary-action")
 
                             if let why = DeviceCompat.blockReason {
@@ -253,7 +263,7 @@ struct PlayerHome: View {
                                     Image(systemName: "map")
                                     Text("Guide")
                                 }
-                                .font(Theme.body(12, .semibold))
+                                .font(Theme.body(TVLayout.size(12, tv: 20), .semibold))
                                 .foregroundStyle(Theme.muted)
                                 .padding(.horizontal, 14)
                                 .padding(.vertical, 8)
@@ -269,7 +279,7 @@ struct PlayerHome: View {
                                 Image(systemName: "doc.text")
                                 Text("Partager les logs")
                             }
-                            .font(Theme.body(12, .semibold))
+                            .font(Theme.body(TVLayout.size(12, tv: 20), .semibold))
                             .foregroundStyle(Theme.muted)
                             .padding(.horizontal, 14)
                             .padding(.vertical, 8)
@@ -313,6 +323,7 @@ struct PlayerHome: View {
             playBlocked = note.object as? String
         }
         .onChange(of: isPlaying) { _, _ in syncGamepad() }
+            .onAppear { playFocused = true }   // TV: focus starts on Play, Select enters the game
         .onChange(of: scenePhase) { _, p in if p == .active { refresh() } }
         .onChange(of: chain.running) { _, _ in refresh() }
         // a pack just imported: its shader plan (the card that precompiles what is missing) shows at once
@@ -391,7 +402,7 @@ struct PlayerHome: View {
         return HStack(spacing: 6) {
             Circle().fill(dotTone).frame(width: 7, height: 7)
             Text(shaderSummary)
-                .font(Theme.body(12, .semibold))
+                .font(Theme.body(TVLayout.size(12, tv: 20), .semibold))
                 .foregroundStyle(.white)
             if !lastSaved.isEmpty {
                 Text("·").foregroundStyle(.white.opacity(0.45))
@@ -481,23 +492,23 @@ struct PlayerHome: View {
 
     private func glassTile(_ head: LocalizedStringKey, symbol: String, line: Text, id: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            VStack(alignment: .leading, spacing: 5) {
+            VStack(alignment: .leading, spacing: TVLayout.size(5, tv: 9)) {
                 Image(systemName: symbol)
-                    .font(.system(size: TVLayout.size(15, tv: 26), weight: .semibold))
+                    .font(.system(size: TVLayout.size(15, tv: 32), weight: .semibold))
                     .foregroundStyle(Theme.text)
                 Text(head)
-                    .font(Theme.body(TVLayout.size(13, tv: 22), .semibold))
+                    .font(Theme.body(TVLayout.size(13, tv: 25), .semibold))
                     .foregroundStyle(Theme.text)
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
                 line
-                    .font(Theme.body(TVLayout.size(10, tv: 17)))
+                    .font(Theme.body(TVLayout.size(10, tv: 19)))
                     .foregroundStyle(Theme.muted)
                     .lineLimit(2)
                     .multilineTextAlignment(.leading)
             }
-            .padding(12)
-            .frame(maxWidth: .infinity, minHeight: TVLayout.size(86, tv: 150), alignment: .topLeading)
+            .padding(TVLayout.size(12, tv: 20))
+            .frame(maxWidth: .infinity, minHeight: TVLayout.size(86, tv: 160), alignment: .topLeading)
             .background(
                 RoundedRectangle(cornerRadius: 18, style: .continuous)
                     .fill(.ultraThinMaterial)
@@ -729,7 +740,7 @@ struct PlayerHome: View {
             ForEach(Array(steps.enumerated()), id: \.offset) { i, step in
                 HStack(spacing: 8) {
                     Image(systemName: step.done ? "checkmark.circle.fill" : "\(i + 1).circle")
-                        .font(.system(size: TVLayout.size(15, tv: 26), weight: .semibold))
+                        .font(.system(size: TVLayout.size(15, tv: 32), weight: .semibold))
                         .foregroundStyle(step.done ? Theme.ok : Theme.warn)
                     Text(step.name)
                         .font(.hyper(13, .semibold))
@@ -742,14 +753,14 @@ struct PlayerHome: View {
             }
             VStack(alignment: .leading, spacing: 4) {
                 Text("Où les trouver")
-                    .font(Theme.body(12, .semibold))
+                    .font(Theme.body(TVLayout.size(12, tv: 20), .semibold))
                     .foregroundStyle(Theme.text)
                 Text("Dans l'app Fichiers › Sur mon \(DeviceCompat.deviceWord) › iBuilderNX › Exports › \(folder). iBuilderNX les y écrit à l'export de cet IPA.")
                     .font(Theme.body(12))
                     .foregroundStyle(Theme.muted)
                     .fixedSize(horizontal: false, vertical: true)
                 Text("Comment")
-                    .font(Theme.body(12, .semibold))
+                    .font(Theme.body(TVLayout.size(12, tv: 20), .semibold))
                     .foregroundStyle(Theme.text)
                     .padding(.top, 2)
                 Text("Touche « Importer » ci-dessous et choisis le fichier dans ce dossier, ou déplace-le dans Fichiers › Sur mon \(DeviceCompat.deviceWord) › cette app. Depuis un autre appareil : AirDrop puis « Enregistrer dans Fichiers ».")
