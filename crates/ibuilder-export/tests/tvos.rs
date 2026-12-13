@@ -503,24 +503,28 @@ fn retarget_weakens_system_imports_in_chained_fixups_and_symtab() {
 
 #[test]
 fn retarget_rebinds_tvos_absent_boot_symbols_to_the_main_executable() {
-    // libSystem (ordinal 1) imports: the two tvOS-absent boot-path functions the shell
-    // stubs (`_sigaltstack`, `_os_proc_available_memory`) and an ordinary one (`_malloc`).
-    // The stubbed two must move to the main executable (ordinal 0xFF, weak bit set) in
-    // both the chained-fixups imports and the symbol table; `_malloc` only weakens.
+    // System-library (ordinal 1) imports: the three tvOS-absent boot-path symbols the
+    // shell stubs (`_sigaltstack`, `_os_proc_available_memory`, and the data symbol
+    // `_kCFURLVolumeAvailableCapacityForImportantUsageKey`) and an ordinary one
+    // (`_malloc`). The stubbed three must move to the main executable (ordinal 0xFF,
+    // weak bit set) in both the chained-fixups imports and the symbol table;
+    // `_malloc` only weakens.
     let mut cmds = build_version(2);
     cmds.extend_from_slice(&load_dylib(LC_LOAD_DYLIB, "/usr/lib/libSystem.B.dylib"));
     let chained_at = 32 + cmds.len() + 16 + 24; // + the two commands appended below
-    let pool: &[u8] = b"\0_sigaltstack\0_os_proc_available_memory\0_malloc\0";
+    let pool: &[u8] = b"\0_sigaltstack\0_os_proc_available_memory\0_kCFURLVolumeAvailableCapacityForImportantUsageKey\0_malloc\0";
     let off_sig = 1u32;
     let off_avail = off_sig + 13; // "_sigaltstack\0"
-    let off_malloc = off_avail + 26; // "_os_proc_available_memory\0"
-    let imports: [u32; 3] = [
+    let off_key = off_avail + 26; // "_os_proc_available_memory\0"
+    let off_malloc = off_key + 51; // "_kCFURLVolumeAvailableCapacityForImportantUsageKey\0"
+    let imports: [u32; 4] = [
         1 | (off_sig << 9),
         1 | (off_avail << 9),
+        1 | (off_key << 9),
         1 | (off_malloc << 9),
     ];
     let mut blob = Vec::new();
-    for x in [0, 32, 28, 28 + 12, 3, 1, 0] {
+    for x in [0, 32, 28, 28 + 16, 4, 1, 0] {
         p32(&mut blob, x); // header: imports at +28, symbols right after them
     }
     for x in imports {
@@ -528,7 +532,7 @@ fn retarget_rebinds_tvos_absent_boot_symbols_to_the_main_executable() {
     }
     blob.extend_from_slice(pool);
     let symtab_at = chained_at + blob.len();
-    let strings_at = symtab_at + 3 * 16;
+    let strings_at = symtab_at + 4 * 16;
     let nlist = |n_strx: u32| {
         let mut e = Vec::new();
         p32(&mut e, n_strx);
@@ -541,6 +545,7 @@ fn retarget_rebinds_tvos_absent_boot_symbols_to_the_main_executable() {
     let mut table = Vec::new();
     table.extend_from_slice(&nlist(off_sig));
     table.extend_from_slice(&nlist(off_avail));
+    table.extend_from_slice(&nlist(off_key));
     table.extend_from_slice(&nlist(off_malloc));
     cmds.extend_from_slice(&linkedit_data(
         0x8000_0034,
@@ -552,7 +557,7 @@ fn retarget_rebinds_tvos_absent_boot_symbols_to_the_main_executable() {
         0x2,
         24,
         symtab_at as u32,
-        3,
+        4,
         strings_at as u32,
         pool.len() as u32,
     ] {
@@ -565,7 +570,7 @@ fn retarget_rebinds_tvos_absent_boot_symbols_to_the_main_executable() {
     orig.extend_from_slice(pool);
     let (changed, after) = retarget("retarget-stub-rebind", &orig);
     assert!(changed);
-    let import_words: Vec<u32> = (0..3)
+    let import_words: Vec<u32> = (0..4)
         .map(|i| {
             u32::from_le_bytes(
                 after[chained_at + 28 + 4 * i..chained_at + 32 + 4 * i]
@@ -579,10 +584,11 @@ fn retarget_rebinds_tvos_absent_boot_symbols_to_the_main_executable() {
         vec![
             0xFF | 0x100 | (off_sig << 9),
             0xFF | 0x100 | (off_avail << 9),
+            0xFF | 0x100 | (off_key << 9),
             1 | 0x100 | (off_malloc << 9),
         ]
     );
-    let descs: Vec<u16> = (0..3)
+    let descs: Vec<u16> = (0..4)
         .map(|i| {
             u16::from_le_bytes(
                 after[symtab_at + 16 * i + 6..symtab_at + 16 * i + 8]
@@ -591,7 +597,7 @@ fn retarget_rebinds_tvos_absent_boot_symbols_to_the_main_executable() {
             )
         })
         .collect();
-    assert_eq!(descs, vec![0xFF40, 0xFF40, 0x0140]);
+    assert_eq!(descs, vec![0xFF40, 0xFF40, 0xFF40, 0x0140]);
     // idempotent: a second pass changes nothing (0xFF is not a system ordinal)
     assert_eq!(retarget("retarget-stub-rebind-2", &after), (false, after));
 }
