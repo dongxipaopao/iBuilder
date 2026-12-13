@@ -168,6 +168,7 @@ final class GameScreenController: UIViewController {
         lifecycle?.stop(); lifecycle = nil
         ExternalDisplay.shared.end(self)
         padTimer?.invalidate(); padTimer = nil
+        stopTVControllers()
         telemetryTimer?.invalidate(); telemetryTimer = nil
         painter?.stop(); painter = nil
         observers.forEach { NotificationCenter.default.removeObserver($0) }
@@ -181,11 +182,20 @@ final class GameScreenController: UIViewController {
     // MARK: The touch gamepad
 
     private func tryMakePad() {
-        // On a TV the pad view is still created: DmGamepad's init is what wires physical
-        // controllers (GCController -> dm_pad_set_player) and its controls hide themselves
-        // under TARGET_OS_TV. Skipping creation (the old TV early-return) left every
-        // controller dead in game (Everwarder 0.3.23: only Menu worked, via the system).
-        // The view takes no touches/focus on TV; the Siri Remote is mapped in pressesBegan.
+        // On a TV the host pad view must NOT be created: the framework is an iOS build
+        // (platform-patched for tvOS), so DmGamepad's init runs its iOS path -- touch
+        // haptics (UIImpactFeedbackGenerator) and friends -- and dies on tvOS with
+        // NSInvalidArgumentException (insert nil into an array) inside
+        // -[DmGamepad initWithFrame:] (Everwarder 0.3.25: Play crashed instantly;
+        // 0.3.23 never created it on TV and entered the game). Physical controllers
+        // are wired here instead (startTVControllers -> dm_pad_set_player, the same
+        // host entry DmGamepad would have used); the Siri Remote is mapped in
+        // pressesBegan. The timer keeps asking until the boot has dlopen'd the
+        // framework and the input symbols resolve.
+        if DeviceCompat.isTV {
+            if startTVControllers() { padTimer?.invalidate(); padTimer = nil }
+            return
+        }
         if onDisplay, !syncedTVToHost,
            "dm_front_set_layer".withCString({ ibuilder_host_symbol($0) }) != nil {
             ExternalDisplay.shared.syncHostAttachment()
@@ -211,7 +221,6 @@ final class GameScreenController: UIViewController {
         }
         padTimer?.invalidate(); padTimer = nil
         let pad = Unmanaged<UIView>.fromOpaque(raw).takeRetainedValue()
-        if DeviceCompat.isTV { pad.isUserInteractionEnabled = false }
         self.pad = pad
         pad.isHidden = guideUp
         if game.superview == view {
@@ -446,6 +455,109 @@ final class GameScreenController: UIViewController {
         tvCover = cover; tvMenu = menu; tvSub = sub
     }
 
+    // MARK: Physical controllers (tvOS)
+
+    /// Controllers wired by `startTVControllers`, by player slot (0 = player 1).
+    /// Each is a player of its own, as DmGamepad does on iOS (dm_pad_set_player +
+    /// dm_pad_players); face buttons map by position, a Nintendo pad by its labels
+    /// (the host's pad_apple.h rule). L3+R3 together asks to quit.
+    private var tvControllers: [Int: GCController] = [:]
+    private var tvQuitCombo = false
+
+    /// Wire every connected controller; false while the framework is not loaded yet
+    /// (the pad timer retries). Safe to call again: already-wired pads keep slots.
+    @discardableResult
+    private func startTVControllers() -> Bool {
+        guard "dm_pad_set_player".withCString({ ibuilder_host_symbol($0) }) != nil else { return false }
+        let nc = NotificationCenter.default
+        if !tvControllerObservers {
+            tvControllerObservers = true
+            observers.append(nc.addObserver(forName: .GCControllerDidConnect, object: nil, queue: .main) { [weak self] _ in self?.syncTVControllers() })
+            observers.append(nc.addObserver(forName: .GCControllerDidDisconnect, object: nil, queue: .main) { [weak self] _ in self?.syncTVControllers() })
+        }
+        syncTVControllers()
+        return true
+    }
+    private var tvControllerObservers = false
+
+    private func syncTVControllers() {
+        let now = GCController.controllers().filter { $0.extendedGamepad != nil }
+        // free slots of pads that went away, nothing stays pressed
+        for (slot, c) in tvControllers where !now.contains(where: { $0 === c }) {
+            c.extendedGamepad?.valueChangedHandler = nil
+            tvControllers[slot] = nil
+            sendTVPad(slot, 0, 0, 0, 0, 0)
+        }
+        for c in now where !tvControllers.values.contains(where: { $0 === c }) {
+            guard let slot = (0..<8).first(where: { tvControllers[$0] == nil }) else { break }
+            tvControllers[slot] = c
+            c.extendedGamepad?.valueChangedHandler = { [weak self] g, _ in self?.readTVPad(slot, g) }
+            if let g = c.extendedGamepad { readTVPad(slot, g) }
+        }
+        sendTVPlayers()
+    }
+
+    private func stopTVControllers() {
+        for (slot, c) in tvControllers {
+            c.extendedGamepad?.valueChangedHandler = nil
+            sendTVPad(slot, 0, 0, 0, 0, 0)
+        }
+        tvControllers.removeAll()
+        sendTVPlayers()
+    }
+
+    private func readTVPad(_ slot: Int, _ g: GCExtendedGamepad) {
+        // DM_BTN bits: A0 B1 X2 Y3 L3=4 R3=5 L6 R7 ZL8 ZR9 Plus10 Minus11 Left12 Up13 Right14 Down15
+        var m: UInt64 = 0
+        let labelled = g.controller?.productCategory == "Switch Pro Controller"
+            || (g.controller?.productCategory.contains("Joy-Con") ?? false)
+        // GameController names most pads by position (A bottom, B right, X left, Y top);
+        // a Nintendo pad by label (A right, B bottom, X top, Y left = Switch layout).
+        if labelled {
+            if g.buttonA.isPressed { m |= 1 << 0 }
+            if g.buttonB.isPressed { m |= 1 << 1 }
+            if g.buttonX.isPressed { m |= 1 << 2 }
+            if g.buttonY.isPressed { m |= 1 << 3 }
+        } else {
+            if g.buttonB.isPressed { m |= 1 << 0 }   // right = A
+            if g.buttonA.isPressed { m |= 1 << 1 }   // bottom = B
+            if g.buttonY.isPressed { m |= 1 << 2 }   // top = X
+            if g.buttonX.isPressed { m |= 1 << 3 }   // left = Y
+        }
+        if g.leftThumbstickButton?.isPressed == true { m |= 1 << 4 }
+        if g.rightThumbstickButton?.isPressed == true { m |= 1 << 5 }
+        if g.leftShoulder.isPressed { m |= 1 << 6 }
+        if g.rightShoulder.isPressed { m |= 1 << 7 }
+        if g.leftTrigger.isPressed { m |= 1 << 8 }
+        if g.rightTrigger.isPressed { m |= 1 << 9 }
+        if g.buttonMenu.isPressed { m |= 1 << 10 }
+        if g.buttonOptions?.isPressed == true { m |= 1 << 11 }
+        if g.dpad.left.isPressed { m |= 1 << 12 }
+        if g.dpad.up.isPressed { m |= 1 << 13 }
+        if g.dpad.right.isPressed { m |= 1 << 14 }
+        if g.dpad.down.isPressed { m |= 1 << 15 }
+        func axis(_ v: Float) -> Int32 { Int32(max(-1, min(1, v)) * 32767) }
+        sendTVPad(slot, m, axis(g.leftThumbstick.xAxis.value), axis(g.leftThumbstick.yAxis.value),
+                  axis(g.rightThumbstick.xAxis.value), axis(g.rightThumbstick.yAxis.value))
+        let combo = m & (1 << 4) != 0 && m & (1 << 5) != 0
+        if combo, !tvQuitCombo { askToQuit() }
+        tvQuitCombo = combo
+    }
+
+    private func sendTVPad(_ slot: Int, _ buttons: UInt64, _ lx: Int32, _ ly: Int32, _ rx: Int32, _ ry: Int32) {
+        typealias Fn = @convention(c) (Int32, UInt64, Int32, Int32, Int32, Int32) -> Void
+        guard let raw = "dm_pad_set_player".withCString({ ibuilder_host_symbol($0) }) else { return }
+        unsafeBitCast(raw, to: Fn.self)(Int32(slot), buttons, lx, ly, rx, ry)
+    }
+
+    private func sendTVPlayers() {
+        typealias Fn = @convention(c) (UInt32) -> Void
+        guard let raw = "dm_pad_players".withCString({ ibuilder_host_symbol($0) }) else { return }
+        var mask: UInt32 = 0
+        for slot in tvControllers.keys { mask |= 1 << UInt32(slot) }
+        unsafeBitCast(raw, to: Fn.self)(mask)
+    }
+
     // MARK: Siri Remote (tvOS)
 
     /// Remote buttons held right now, as DM_BTN bits (dm_input.h: A0 B1 X2 Y3 ... Plus10
@@ -480,7 +592,10 @@ final class GameScreenController: UIViewController {
                 // Menu must not dismiss the cover under a running engine (the game kept
                 // sounding on the home screen and could not be re-entered): ask instead.
                 handled = true
-                if DeviceCompat.isTV { askToQuit() }
+                // With a physical controller connected its Menu button is Plus in
+                // game (startTVControllers); quitting is L3+R3 then. The remote's
+                // Menu (no controller) asks to quit.
+                if DeviceCompat.isTV, tvControllers.isEmpty { askToQuit() }
             } else if let bit = Self.remoteBit(press.type) {
                 remoteBits |= bit; handled = true
             }
