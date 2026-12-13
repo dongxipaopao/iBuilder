@@ -257,7 +257,7 @@ pub fn plan_reserve(profile: &Path, env: &dyn Env) -> ReservePlan {
         .map(|v| v as usize)
         .unwrap_or(alias as usize);
     let profile_stack = profile_hex(profile, "mem_stack");
-    let profile_stack = if profile_stack >= 0x400_0000 && profile_stack < reserve {
+    let profile_stack = if profile_stack >= 0x400_0000 && profile_stack < reserve as i128 {
         profile_stack as usize
     } else {
         0x1000_0000 // the profiles' usual 256 MB stack region
