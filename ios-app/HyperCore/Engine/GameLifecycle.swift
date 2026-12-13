@@ -38,8 +38,19 @@ final class GameLifecycle {
     }
 
     /// The game is on screen and the host may be loaded: the screen stays on, as the engine keeps it while a game is active.
+    /// On a resume (the cover was dismissed under a running game and « Continuer »
+    /// re-presents it) no scene notification fires -- the app never left the
+    /// foreground from the system's side, yet dismissing the cover backgrounded
+    /// the game (focus 3, audio + GPU suspended). Replay the foreground/active
+    /// calls so the engine actually resumes; at first boot the host is not
+    /// loaded yet and this is a no-op (the boot starts it active).
     func gameShown() {
         if !backgrounded { UIApplication.shared.isIdleTimerDisabled = true }
+        guard !Self.quitInProgress, Self.sym("dm_host_probe_boot") != nil else { return }
+        backgrounded = false
+        RunJournal.app("cycle de vie du jeu : reprise (écran du jeu réaffiché)")
+        for call in GameLifecycleLogic.calls(for: .foreground) { perform(call) }
+        for call in GameLifecycleLogic.calls(for: .active) { perform(call) }
     }
 
     private func handle(_ event: GameSceneEvent) {
