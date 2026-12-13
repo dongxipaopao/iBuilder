@@ -336,9 +336,9 @@ struct Segmented: View {
 
     var body: some View {
         let active = binding?.wrappedValue ?? value
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: TVLayout.size(6, tv: 12)) {
             HStack(spacing: 6) {
-                Text(label).font(Theme.body(TVLayout.size(14, tv: 22), .medium)).foregroundStyle(Theme.text)
+                Text(label).font(Theme.body(TVLayout.size(14, tv: 26), .semibold)).foregroundStyle(Theme.text)
                 if let caption {
                     InfoHintButton(title: label, message: caption)
                 }
@@ -353,7 +353,7 @@ struct Segmented: View {
                         .background(Capsule().fill(gameAccent.opacity(0.14)))
                 }
             }
-            HStack(spacing: 0) {
+            HStack(spacing: TVLayout.size(0, tv: 10)) {
                 ForEach(options, id: \.0) { opt in
                     Button {
                         value = opt.0
@@ -362,11 +362,11 @@ struct Segmented: View {
                         write(opt.0)
                         after?()
                     } label: {
-                        Text(opt.1).font(Theme.body(TVLayout.size(12, tv: 19), .semibold))
+                        Text(opt.1).font(Theme.body(TVLayout.size(12, tv: 23), .semibold))
                             .lineLimit(1).minimumScaleFactor(0.7)
                             .foregroundStyle(active == opt.0 ? gameOnAccent : Color.white.opacity(0.75))
                             .padding(.horizontal, 2)
-                            .frame(maxWidth: .infinity).frame(height: TVLayout.size(36, tv: 58))
+                            .frame(maxWidth: .infinity).frame(height: TVLayout.size(36, tv: 72))
                             .background(active == opt.0 ? gameAccent : Color.clear)
                     }
                     .tvPlayerButtonStyle()
@@ -502,29 +502,29 @@ struct ProfilePicker: View {
     }
 
     var body: some View {
-        let cols = [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)]
+        let cols = [GridItem(.flexible(), spacing: TVLayout.size(8, tv: 16)), GridItem(.flexible(), spacing: TVLayout.size(8, tv: 16))]
         let matchedCustom = activeCustomID
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text("Profil rapide").font(Theme.body(TVLayout.size(14, tv: 22), .medium)).foregroundStyle(Theme.text)
+                Text("Profil rapide").font(Theme.body(TVLayout.size(14, tv: 26), .semibold)).foregroundStyle(Theme.text)
                 if matchedCustom == nil && (value == "turbo_fps" || value == "coolboost") {
                     Text("expérimental actif").font(Theme.body(10, .semibold)).foregroundStyle(Theme.warn)
                         .padding(.horizontal, 6).padding(.vertical, 2)
                         .background(Capsule().fill(Theme.warn.opacity(0.16)))
                 }
             }
-            LazyVGrid(columns: cols, spacing: 8) {
+            LazyVGrid(columns: cols, spacing: TVLayout.size(8, tv: 16)) {
                 ForEach(profiles, id: \.key) { p in
                     let on = matchedCustom == nil && value == p.key
                     Button {
                         applyBuiltIn(p.key)
                     } label: {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(p.title).font(Theme.body(TVLayout.size(14, tv: 21), .semibold)).foregroundStyle(on ? gameAccent : Theme.text)
+                            Text(p.title).font(Theme.body(TVLayout.size(14, tv: 24), .semibold)).foregroundStyle(on ? gameAccent : Theme.text)
                             Text(p.key == "quality_40" && !GameSettingsFile.supports40(id) ? "MetalFX qualité ; 40 images/s pour les seuls jeux qui le gèrent" : p.line)
-                                .font(Theme.body(TVLayout.size(11, tv: 16))).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
+                                .font(Theme.body(TVLayout.size(11, tv: 19))).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
                         }
-                        .frame(maxWidth: .infinity, minHeight: TVLayout.size(52, tv: 92), alignment: .leading)
+                        .frame(maxWidth: .infinity, minHeight: TVLayout.size(52, tv: 112), alignment: .leading)
                         .padding(.horizontal, 12).padding(.vertical, 8)
                         .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(on ? gameAccent.opacity(0.14) : Theme.ground))
                         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(on ? gameAccent.opacity(0.7) : Theme.line))
@@ -1041,7 +1041,7 @@ struct GameSettingsCard: View {
 
     private var experimentalSection: some View {
         let currentPreset = GameSettingsFile.value(id, "DM_PRESET") ?? GameSettingsFile.defaultPreset(for: id)
-        let cols = [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)]
+        let cols = [GridItem(.flexible(), spacing: TVLayout.size(8, tv: 16)), GridItem(.flexible(), spacing: TVLayout.size(8, tv: 16))]
         return VStack(alignment: .leading, spacing: 16) {
             Label("Options expérimentales ou à gain non mesuré : peuvent provoquer des artefacts, ralentir le jeu ou augmenter la chauffe.",
                   systemImage: "exclamationmark.triangle.fill")

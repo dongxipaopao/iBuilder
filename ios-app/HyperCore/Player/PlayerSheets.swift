@@ -104,7 +104,7 @@ struct PlayerSettingsSheet: View {
     var body: some View {
         let palette = game.map { CoverPalette.forItem(name: $0.name, iconData: $0.icon) } ?? .defaultFallback
         ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: TVLayout.size(14, tv: 28)) {
                 HStack {
                     Text("Réglages").font(Theme.display(TVLayout.size(24, tv: 42), .bold)).foregroundStyle(Theme.text)
                     Spacer()
