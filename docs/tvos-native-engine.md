@@ -1,6 +1,6 @@
 # tvOS-native engine: feasibility and the minimal route
 
-Status 2026-12-12 (0.3.20): assessed, not yet built. The tvOS export still ships the
+Status 2026-12-13 (0.3.22): assessed, not yet built. The tvOS export still ships the
 iOS-built player shell and engine host, retargeted at export time
 (`crates/ibuilder-export/src/macho.rs`). This note records what a native tvOS build
 (appletvos SDK, compile-time exclusion + stubs, the s2arm/TVPort recipe) would take,
@@ -14,8 +14,13 @@ the TV actually takes is a crash that only a device test finds, one at a time:
 `os_proc_available_memory` / the important-usage capacity key / the 120 Hz governor
 in the shell (0.3.19), then `sigaltstack` in the host's `crash_install`, called from
 `host_preload` at the very start of `dm_host_probe_boot` (0.3.19's
-`play-probe-boot-enter` death). 0.3.20 rebinds those two host imports to forwarding
-stubs in the shell (`TVOS_STUB_SYMBOLS`); that is a stopgap with a known ceiling --
+`play-probe-boot-enter` death), then the same important-usage capacity key in the
+host's `guest_file_free_important`, called unguarded from `guest_file_init` right
+after the sparse guest files map (0.3.21's SIGSEGV addr=0 after `nnosInitialize`,
+the 3.88 GB reservation already taken, footprint 0.02 GB). 0.3.20 rebinds the two
+function imports to forwarding stubs in the shell (`TVOS_STUB_SYMBOLS`) and 0.3.22
+adds the capacity key, stubbed as a CFString naming the plain available-capacity
+property tvOS answers; that is a stopgap with a known ceiling --
 the next iOS-only call deeper in the host (CoreMotion classes, ReplayKit capture,
 MetalFX, UIKit feedback generators) is the same crash one step later. A native
 build removes the class: the compiler, not the device, enumerates what tvOS lacks.

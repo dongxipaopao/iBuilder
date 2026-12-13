@@ -92,13 +92,25 @@ const TVOS_ABSENT_FRAMEWORKS: [&str; 10] = [
     "ReplayKit",
 ];
 
-/// iOS-only C functions the engine host calls unconditionally on its boot path, which tvOS
-/// does not ship at all: a weak import binds them to zero there and the first call jumps to
-/// address 0. `_sigaltstack` is the host's crash-handler setup (`crash_install`, called from
-/// `host_preload` at the very start of `dm_host_probe_boot`; tvOS has no sigaltstack, which
-/// is why a tvOS-native host build compiles that call out) -- the Everwarder Play crash of
-/// 0.3.19, dead at `play-probe-boot-enter` before any guest line. `_os_proc_available_memory`
+/// iOS-only C symbols the engine host uses unconditionally on its boot path, which tvOS
+/// does not ship at all: a weak import binds them to zero there and the first use jumps to
+/// address 0 (functions) or dereferences a null pointer (data). `_sigaltstack` is the host's
+/// crash-handler setup (`crash_install`, called from `host_preload` at the very start of
+/// `dm_host_probe_boot`; tvOS has no sigaltstack, which is why a tvOS-native host build
+/// compiles that call out) -- the Everwarder Play crash of 0.3.19, dead at
+/// `play-probe-boot-enter` before any guest line. `_os_proc_available_memory`
 /// is the host's memory-pressure / prewarm watermark (iOS-only jetsam API).
+/// `_kCFURLVolumeAvailableCapacityForImportantUsageKey` is a data symbol, not a function:
+/// the host's `guest_file_free_important` (dm/host/hle_svc.c) passes it to
+/// `CFURLCopyResourcePropertyForKey` unguarded, first from `guest_file_init` right after the
+/// sparse guest files are mapped -- the Everwarder Play crash of 0.3.21 (SIGSEGV addr=0 in
+/// `guest_file_free_important`, called from `mem_init_once` after `nnosInitialize`, footprint
+/// 0.02 GB: the 3.88 GB reservation and the file mapping had both succeeded). tvOS does not
+/// ship the important-usage key (the shell's own copy of this query already guards it,
+/// `sys::free_bytes_important`); the shell stub is a CFString naming the plain
+/// available-capacity key tvOS does answer, so the host reads the volume's free space and
+/// its `f_bavail` fallbacks keep working. The host's other `k*` constant imports
+/// (kCAAlignmentCenter, kCGColorSpaceSRGB, the kCV/kCM/kCF basics) all exist on tvOS.
 ///
 /// The player shell defines forwarding stubs for exactly these names
 /// (`app/gameapp_shim_rust.c`, exported with `-exported_symbol`): on iOS the stub forwards to
@@ -111,7 +123,11 @@ const TVOS_ABSENT_FRAMEWORKS: [&str; 10] = [
 /// (docs/tvos-native-engine.md). Keep this list and the shell's stubs in lockstep: a name
 /// listed here without a shell stub binds to zero again (weak), a stub without a listing is
 /// simply never bound from the host.
-const TVOS_STUB_SYMBOLS: [&str; 2] = ["_sigaltstack", "_os_proc_available_memory"];
+const TVOS_STUB_SYMBOLS: [&str; 3] = [
+    "_sigaltstack",
+    "_os_proc_available_memory",
+    "_kCFURLVolumeAvailableCapacityForImportantUsageKey",
+];
 
 /// The NUL-terminated name at `off` in a symbol string pool, if it parses as UTF-8.
 fn pool_name(pool: &[u8], off: usize) -> Option<&str> {
@@ -270,9 +286,9 @@ fn weaken_bind_stream(bytes: &mut [u8], libraries: &[bool]) -> bool {
 /// bundled libraries (`@rpath/...`) stay strong. A weak import of a symbol tvOS does provide binds
 /// exactly as before; a missing one binds to zero instead of aborting the load, so iOS-only code
 /// paths fail only if actually taken on the TV, not at launch. The exception is
-/// `TVOS_STUB_SYMBOLS`: iOS-only functions the host calls unconditionally while booting, where a
-/// zero bind is a jump to address 0 -- those imports are rebound to the main executable, whose
-/// shell carries forwarding stubs for them. Returns whether any byte changed.
+/// `TVOS_STUB_SYMBOLS`: iOS-only symbols the host uses unconditionally while booting, where a
+/// zero bind is a jump to address 0 or a null dereference -- those imports are rebound to the
+/// main executable, whose shell carries stubs for them. Returns whether any byte changed.
 /// Anything that is not a well-formed thin 64-bit Mach-O — or whose load commands do not parse — is
 /// left untouched: the exporter only stages thin arm64 images, and a malformed one fails at signing,
 /// not here. A malformed import region (symbol table, opcode stream, chained fixups) is likewise
@@ -452,7 +468,7 @@ pub fn retarget_tvos(path: &Path) -> io::Result<bool> {
             for entry in imports.as_chunks_mut::<4>().0 {
                 let v = u32::from_le_bytes(*entry);
                 let ordinal = (v & 0xFF) as i64;
-                // A tvOS-absent boot-path function (`TVOS_STUB_SYMBOLS`): rebind it to the
+                // A tvOS-absent boot-path symbol (`TVOS_STUB_SYMBOLS`): rebind it to the
                 // main executable, where the shell's forwarding stub lives, instead of
                 // weakening it to a zero bind in its (absent) system library. The name
                 // offset above bit 9 is untouched; the weak bit stays set, so a shell
@@ -514,7 +530,7 @@ pub fn retarget_tvos(path: &Path) -> io::Result<bool> {
             {
                 continue;
             }
-            // A tvOS-absent boot-path function: its ordinal becomes the main executable
+            // A tvOS-absent boot-path symbol: its ordinal becomes the main executable
             // (0xFF = -1 in the n_desc high byte), agreeing with the chained-fixups
             // rebind above, so lazy/stub binding finds the shell's stub too.
             let n_strx = u32::from_le_bytes(entry[0..4].try_into().unwrap()) as usize;

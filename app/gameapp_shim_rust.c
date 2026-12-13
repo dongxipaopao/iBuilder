@@ -99,22 +99,32 @@ static void logln(const char *fmt, ...)
     fprintf(stderr, "%s\n", line);
 }
 
-/* ---- tvOS stubs for iOS-only boot-path functions --------------------------------------------------------------------------------------------
+/* ---- tvOS stubs for iOS-only boot-path symbols ----------------------------------------------------------------------------------------------
  * The engine host calls sigaltstack() from crash_install() at the very start of
- * dm_host_probe_boot and os_proc_available_memory() for its memory-pressure watermark.
- * tvOS ships neither: in a tvOS export the host's imports of them would weak-bind to
- * zero and the first call jumps to address 0 (the 0.3.19 Everwarder Play crash, dead
- * at play-probe-boot-enter). The exporter's tvOS retarget therefore rebinds exactly
- * these two imports to the main executable (crates/ibuilder-export/src/macho.rs,
+ * dm_host_probe_boot and os_proc_available_memory() for its memory-pressure watermark,
+ * and passes kCFURLVolumeAvailableCapacityForImportantUsageKey to
+ * CFURLCopyResourcePropertyForKey from guest_file_free_important() (first in
+ * guest_file_init, right after the sparse guest files map). tvOS ships none of the
+ * three: in a tvOS export the host's imports of them would weak-bind to zero and the
+ * first call jumps to address 0 (the 0.3.19 Everwarder Play crash, dead at
+ * play-probe-boot-enter), the null key crashes inside the capacity query (the 0.3.21
+ * crash: SIGSEGV addr=0 in guest_file_free_important after nnosInitialize, the 3.88 GB
+ * reservation already taken). The exporter's tvOS retarget therefore rebinds exactly
+ * these three imports to the main executable (crates/ibuilder-export/src/macho.rs,
  * TVOS_STUB_SYMBOLS), and these definitions -- exported from the shell with
  * -exported_symbol (ios-app/project.yml) -- are what dyld finds there.
  *
- * On iOS each stub forwards to the real libSystem function (looked up on the library
- * handle, never RTLD_DEFAULT, which would find this stub), so in-app play and the
- * shell's own callers see no change. On tvOS sigaltstack answers ENOSYS (the crash
- * handler then runs on the thread's own stack, as a tvOS-native host build arranges
- * by compiling the call out) and os_proc_available_memory answers the room left to
- * the ~2 GB tvOS per-app footprint cap, measured from this process's phys_footprint.
+ * On iOS each function stub forwards to the real libSystem function (looked up on the
+ * library handle, never RTLD_DEFAULT, which would find this stub), so in-app play and
+ * the shell's own callers see no change; the host's iOS import of the capacity key
+ * still binds CoreFoundation's own constant (two-level namespace, the retarget only
+ * runs for a tvOS export), and so do the shell's own references. On tvOS sigaltstack
+ * answers ENOSYS (the crash handler then runs on the thread's own stack, as a
+ * tvOS-native host build arranges by compiling the call out),
+ * os_proc_available_memory answers the room left to the ~2 GB tvOS per-app footprint
+ * cap, measured from this process's phys_footprint, and the capacity key names the
+ * plain available-capacity property tvOS does answer (no purgeable space there), so
+ * the host's free-space checks read a real figure instead of crashing on a null key.
  * The asm labels keep the SDK's availability annotations on the real declarations
  * from rejecting the definitions. Keep in lockstep with TVOS_STUB_SYMBOLS. */
 
@@ -164,6 +174,16 @@ size_t ibuilder_tv_os_proc_available_memory(void)
     }
     return (size_t) 768 << 20;
 }
+
+/* The important-usage capacity key as a data symbol: the host imports the CFStringRef
+ * variable itself, so the stub is a variable holding a constant string. It names the
+ * plain available-capacity key (NSURLVolumeAvailableCapacityKey, shipped on tvOS)
+ * rather than the important-usage one tvOS lacks, so CFURLCopyResourcePropertyForKey
+ * answers the volume's free space there; on iOS nothing binds this copy (above). */
+__attribute__((visibility("default"), used))
+const void *ibuilder_tv_kCFURLVolumeAvailableCapacityForImportantUsageKey
+    __asm__("_kCFURLVolumeAvailableCapacityForImportantUsageKey")
+    = CFSTR("NSURLVolumeAvailableCapacityKey");
 
 /* ---- memory and address space: the kernel's numbers, read by the Rust library ---------------------------------------------------------------- */
 
