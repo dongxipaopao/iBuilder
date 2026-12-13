@@ -789,11 +789,16 @@ impl DlopenBoot {
         let docs_root = v.docs.root().to_path_buf();
         // Sparse file-backed guest memory (the tvOS player forces DM_GUEST_FILE +
         // DM_GUEST_FILE_DIR in Swift before the chain): env.txt re-applied by
-        // prepare_boot may have put DM_GUEST_FILE=0 back, and the low-ceiling
-        // address-space reserve below would hand the host a 5 GB anonymous block
-        // (DM_AS_AT) to MAP_FIXED its guest pool into -- defeating the file backing
-        // and letting tvOS jetsam kill the app at its ~2 GB footprint cap on Play.
-        // With a guest-file dir set, file backing wins unconditionally.
+        // prepare_boot may have put DM_GUEST_FILE=0 back, so with a guest-file dir
+        // set, file backing wins unconditionally. The address-space reserve below
+        // still runs: it is a PROT_NONE VA block (no footprint, no jetsam), and the
+        // engine maps its sparse files MAP_FIXED over that same block
+        // (guest_files_map). Cancelling the reserve for guest-file boots was the
+        // 0.3.20 Everwarder TV crash: the engine mmap'd its 5 GiB block itself at
+        // nnosInitialize, after the framework's 2.04 GiB span had taken the top of
+        // the process's one 6 GiB hole (largest free 3.96 GiB, errno 12). Only a
+        // stale DM_AS_AT from env.txt is cleared here; reserve_block sets a fresh
+        // one after the dlopen.
         let guest_file = std::env::var_os("DM_GUEST_FILE_DIR")
             .is_some_and(|d| !d.is_empty())
             || std::env::var("DM_GUEST_FILE").is_ok_and(|v| !v.is_empty() && v != "0");
@@ -801,7 +806,7 @@ impl DlopenBoot {
             sys::setenv("DM_GUEST_FILE", "1");
             crate::env::note_before_boot("DM_AS_AT");
             sys::unsetenv("DM_AS_AT");
-            log.line("[gameapp] guest memory is sparse-file backed (DM_GUEST_FILE=1): no anonymous address-space reserve");
+            log.line("[gameapp] guest memory is sparse-file backed (DM_GUEST_FILE=1): the VA block is still reserved after the dlopen (PROT_NONE, no footprint) and the files map over it");
         }
         crate::sys::signals::note_step("dlopen-framework");
         log.line("[gameapp] step: dlopen-framework");
@@ -846,9 +851,8 @@ impl DlopenBoot {
             fwload::record(id);
         }
         HOST.store(h, Ordering::Release); // the managed side may now ask it for the touch gamepad
-        let mut do_reserve = RESERVE_LATER.swap(false, Ordering::SeqCst) && !guest_file;
+        let mut do_reserve = RESERVE_LATER.swap(false, Ordering::SeqCst);
         if !do_reserve
-            && !guest_file
             && cfg!(target_os = "ios")
             && !EARLY_INIT_DECIDED.swap(true, Ordering::SeqCst)
         {
@@ -872,12 +876,22 @@ impl DlopenBoot {
         }
         if do_reserve {
             // the low-ceiling case: the block goes in now that the framework has landed; what it sets is put back after an in-process quit (env::restore_boot_env)
-            for k in ["DM_AS_AT", "DM_ALIAS_SIZE", "DM_AS_SIZE"] {
+            for k in ["DM_AS_AT", "DM_ALIAS_SIZE", "DM_AS_SIZE", "DM_STACK_SIZE"] {
                 crate::env::note_before_boot(k);
             }
+            play_stage(&docs_root, "play-as-reserve");
+            crate::sys::signals::note_step("as-reserve");
             let env = RealEnv;
             let docs = v.docs.root().to_path_buf();
-            vm::reserve_block(req.profile, &env, &|s| append_chain_log(&docs, s));
+            let reserved = vm::reserve_block(req.profile, &env, &|s| append_chain_log(&docs, s));
+            play_stage(
+                &docs_root,
+                if reserved.is_some() {
+                    "play-as-reserved"
+                } else {
+                    "play-as-reserve-failed"
+                },
+            );
         }
         // The window. The engine presents into front_metal_layer(), which the host answers from what dm_front_set_layer was given; with none, the engine reads "no window" and draws nothing, which is
         // how a game that ran and played its audio was never seen (device, 2026-11-17).

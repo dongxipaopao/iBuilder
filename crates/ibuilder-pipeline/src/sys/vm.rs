@@ -9,6 +9,13 @@
 //!
 //! Only a launch that BOOTS takes it, and only below a ceiling of 5 GiB (above it the engine keeps the guest pool in sparse files and a 5 GB block would only take the room the framework
 //! needs to dlopen). At a low ceiling the block goes right AFTER the framework is dlopen'd (trap 25: framework first, block immediately after).
+//!
+//! Sparse-file guest memory (DM_GUEST_FILE, forced on a TV) does NOT remove the need for this block: the files are mapped MAP_FIXED over the same contiguous
+//! reservation (`guest_files_map` in hle_svc.c), and the reservation itself is PROT_NONE address space that costs no footprint. Cancelling the reserve for a
+//! guest-file boot left the engine to mmap its 5 GiB block at nnosInitialize, after the framework's 2.04 GiB segment span had taken the top of the tvOS
+//! process's one 6 GiB hole: largest free 3.96 GiB, `FATAL reserve guest AS (5.00 GiB, errno 12)` (Everwarder on Apple TV, 0.3.20). So a guest-file boot
+//! reserves exactly like an anonymous one, and when the remaining hole is smaller than the profile's block the alias region shrinks in 128 MB steps and
+//! then the stack region to 128 MB (DM_ALIAS_SIZE / DM_STACK_SIZE tell the engine the sizes it actually got; the heap is never shrunk).
 
 use crate::env::Env;
 use crate::tsv::profile_hex;
@@ -222,6 +229,10 @@ pub struct ReservePlan {
     /// the part of the block that is not alias region (256 MB front + heap + stacks)
     pub base_rest: usize,
     pub engine_alias: usize,
+    /// the stack region the engine would use (DM_STACK_SIZE, else the profile's mem_stack)
+    pub engine_stack: usize,
+    /// DM_AS_SIZE forced the block size: take exactly that, no alias/stack shrinking
+    pub forced: bool,
     /// no usable profile: sized as the 5 GB / 4.375 GB alias profile the phone-proven ones carry
     pub default_profile: bool,
 }
@@ -237,33 +248,77 @@ pub fn plan_reserve(profile: &Path, env: &dyn Env) -> ReservePlan {
         alias = 0x1_1800_0000;
         default_profile = true;
     }
-    // The engine reserves mem_reserve - mem_alias + alias (hle_svc.c mem_init_once), and on iOS alias is the profile's, so with no DM_ALIAS_SIZE override the block is mem_reserve itself.
+    // The engine reserves mem_reserve - mem_alias - mem_stack + stack + alias (hle_svc.c mem_init_once: the heap is what the profile leaves between the
+    // 256 MB front and the stack region, and DM_STACK_SIZE / DM_ALIAS_SIZE replace those two regions), so with no overrides the block is mem_reserve itself.
     let engine_alias = env
         .get("DM_ALIAS_SIZE")
         .filter(|s| !s.is_empty())
         .and_then(|s| crate::util::parse_int0(&s))
         .map(|v| v as usize)
         .unwrap_or(alias as usize);
-    let base_rest = (reserve - alias) as usize; // 256 MB front + heap + stacks: 0x28000000 here
+    let profile_stack = profile_hex(profile, "mem_stack");
+    let profile_stack = if profile_stack >= 0x400_0000 && profile_stack < reserve {
+        profile_stack as usize
+    } else {
+        0x1000_0000 // the profiles' usual 256 MB stack region
+    };
+    let engine_stack = env
+        .get("DM_STACK_SIZE")
+        .filter(|s| !s.is_empty())
+        .and_then(|s| crate::util::parse_int0(&s))
+        .map(|v| v as usize)
+        .unwrap_or(profile_stack);
+    let base_rest = (reserve - alias) as usize - profile_stack + engine_stack; // 256 MB front + heap + stacks
     let mut want = base_rest + engine_alias;
-    if let Some(forced) = env
+    let mut forced = false;
+    if let Some(size) = env
         .get("DM_AS_SIZE")
         .filter(|s| !s.is_empty())
         .and_then(|s| crate::util::parse_int0(&s))
     {
-        want = forced as usize;
+        want = size as usize;
+        forced = true;
     }
     ReservePlan {
         want,
-        floor: base_rest + 0x1000_0000,
+        // the least the engine accepts: a 256 MB alias region and (when shrinking got that far) a 128 MB stack region; the heap is never shrunk
+        floor: base_rest - engine_stack + engine_stack.min(0x800_0000) + 0x1000_0000,
         base_rest,
         engine_alias,
+        engine_stack,
+        forced,
         default_profile,
     }
 }
 
-/// `as_reserve_block`: take the block (shrinking in 128 MB steps down to `floor`), set `DM_AS_AT` (and `DM_ALIAS_SIZE` when it landed short) in the real process environment and say what
-/// happened, with the census after. `say` receives the `[gameapp] as-...` lines. Returns `(address, size)`.
+/// The (alias, stack) sizes `reserve_block` tries, best first: the engine's own, then the alias region shrinking in 128 MB steps to its 256 MB floor,
+/// then the same with the stack region at 128 MB. The heap is never shrunk. Pure, so the Everwarder-on-tvOS arithmetic is testable: profile reserve
+/// 5 GiB / alias 1.25 GiB / stack 256 MB, a 3.96 GiB hole left after the framework's dlopen, lands on alias 256 MB + stack 128 MB = a 3.875 GiB block.
+pub fn reserve_candidates(plan: &ReservePlan) -> Vec<(usize, usize)> {
+    if plan.forced {
+        return vec![(plan.engine_alias, plan.engine_stack)];
+    }
+    let mut stacks = vec![plan.engine_stack];
+    if plan.engine_stack > 0x800_0000 {
+        stacks.push(0x800_0000);
+    }
+    let mut out = Vec::new();
+    for stack in stacks {
+        let mut alias = plan.engine_alias;
+        loop {
+            out.push((alias, stack));
+            if alias <= 0x1000_0000 {
+                break;
+            }
+            alias = (alias - 0x800_0000).max(0x1000_0000);
+        }
+    }
+    out
+}
+
+/// `as_reserve_block`: take the block (shrinking the alias region, then the stack region, in 128 MB steps down to `floor`), set `DM_AS_AT` (and
+/// `DM_ALIAS_SIZE` / `DM_STACK_SIZE` when it landed short) in the real process environment and say what happened, with the census after. `say`
+/// receives the `[gameapp] as-...` lines. Returns `(address, size)`.
 pub fn reserve_block(profile: &Path, env: &dyn Env, say: &dyn Fn(&str)) -> Option<(usize, usize)> {
     let plan = plan_reserve(profile, env);
     let g = |v: usize| v as f64 / 1_073_741_824.0;
@@ -273,9 +328,14 @@ pub fn reserve_block(profile: &Path, env: &dyn Env, say: &dyn Fn(&str)) -> Optio
             profile.display()
         ));
     }
-    let mut got: Option<(usize, usize)> = None;
-    let mut size = plan.want;
-    while size >= plan.floor {
+    let rest_no_stack = plan.base_rest - plan.engine_stack; // 256 MB front + heap
+    let mut got: Option<(usize, usize, usize, usize)> = None; // address, size, alias, stack
+    for (alias, stack) in reserve_candidates(&plan) {
+        let size = if plan.forced {
+            plan.want
+        } else {
+            rest_no_stack + stack + alias
+        };
         // SAFETY: an anonymous PROT_NONE private mapping: no file, no access, costs address space only. The result is checked against MAP_FAILED.
         let p = unsafe {
             libc::mmap(
@@ -288,25 +348,18 @@ pub fn reserve_block(profile: &Path, env: &dyn Env, say: &dyn Fn(&str)) -> Optio
             )
         };
         if p != libc::MAP_FAILED {
-            got = Some((p as usize, size));
+            got = Some((p as usize, size, alias, stack));
             break;
         }
         let errno = std::io::Error::last_os_error().raw_os_error().unwrap_or(0);
         say(&format!(
-            "[gameapp] as-reserve: {:.2} GB refused (errno {errno}), trying {:.2} GB",
+            "[gameapp] as-reserve: {:.2} GB refused (errno {errno}; alias {:.2} GB, stack {:.2} GB)",
             g(size),
-            if size > plan.floor {
-                g(size - 0x800_0000)
-            } else {
-                0.0
-            }
+            g(alias),
+            g(stack)
         ));
-        if size < 0x800_0000 {
-            break;
-        }
-        size -= 0x800_0000;
     }
-    let Some((addr, size)) = got else {
+    let Some((addr, size, alias, stack)) = got else {
         say(&format!(
             "[gameapp] as-reserve: nothing fits, not even {:.2} GB -- the boot below will ask for its own block and fail the way the three runs of 2026-11-17 did",
             g(plan.floor)
@@ -329,14 +382,22 @@ pub fn reserve_block(profile: &Path, env: &dyn Env, say: &dyn Fn(&str)) -> Optio
             "less than the profile's block"
         }
     ));
-    if size != plan.want {
-        let short_alias = size - plan.base_rest;
-        let hexa = format!("{short_alias:#x}");
+    if !plan.forced && alias != plan.engine_alias {
+        let hexa = format!("{alias:#x}");
         env.set("DM_ALIAS_SIZE", &hexa);
         say(&format!(
             "[gameapp] as-reserve: the alias region follows at {:.2} GB instead of {:.2} GB (DM_ALIAS_SIZE {hexa}); the guest mapped 2.01 GB of it before its first frames on the simulator",
-            g(short_alias),
+            g(alias),
             g(plan.engine_alias)
+        ));
+    }
+    if !plan.forced && stack != plan.engine_stack {
+        let hexs = format!("{stack:#x}");
+        env.set("DM_STACK_SIZE", &hexs);
+        say(&format!(
+            "[gameapp] as-reserve: the stack region follows at {:.2} GB instead of {:.2} GB (DM_STACK_SIZE {hexs}): the hole left after the framework's dlopen fits nothing larger (a TV's 6 GB hole less the framework's 2.04 GB span)",
+            g(stack),
+            g(plan.engine_stack)
         ));
     }
     if let Some(c) = census("after the reservation") {
@@ -429,7 +490,7 @@ mod tests {
         let plan = plan_reserve(&p, &env);
         assert_eq!(
             (plan.want, plan.floor, plan.base_rest, plan.default_profile),
-            (0x1_4000_0000, 0x2800_0000 + 0x1000_0000, 0x2800_0000, false)
+            (0x1_4000_0000, 0x1800_0000 + 0x800_0000 + 0x1000_0000, 0x2800_0000, false)
         );
         write(&p, "nothing useful\n");
         let plan = plan_reserve(&p, &env);
@@ -444,6 +505,32 @@ mod tests {
             0x3000_0000,
             "DM_AS_SIZE forces it"
         );
+    }
+
+    #[test]
+    fn reserve_candidates_shrink_alias_then_stack_for_the_tv_hole() {
+        // Everwarder's profile (reserve 5 GiB, alias 1.25 GiB, stack 256 MB) and the 3.96 GiB hole the 0.3.20 TV run had left after the dlopen:
+        // the first candidate that fits it is alias 256 MB + stack 128 MB, a 3.875 GiB block; the heap (3.25 GiB) is untouched.
+        let d = TempDir::new("vmcand");
+        let p = d.join("profile.tsv");
+        write(
+            &p,
+            "mem_reserve\t0x140000000\nmem_alias\t0x50000000\nmem_stack\t0x10000000\n",
+        );
+        let env = MapEnv::new();
+        let plan = plan_reserve(&p, &env);
+        assert_eq!(
+            (plan.want, plan.engine_alias, plan.engine_stack),
+            (0x1_4000_0000, 0x5000_0000, 0x1000_0000)
+        );
+        let rest = plan.base_rest - plan.engine_stack;
+        let hole = 0xFD80_0000usize; // 3.96 GiB
+        let fit = reserve_candidates(&plan)
+            .into_iter()
+            .find(|(alias, stack)| rest + stack + alias <= hole)
+            .unwrap();
+        assert_eq!(fit, (0x1000_0000, 0x800_0000));
+        assert_eq!(rest + fit.1 + fit.0, 0xF800_0000); // 3.875 GiB
     }
 
     #[test]
