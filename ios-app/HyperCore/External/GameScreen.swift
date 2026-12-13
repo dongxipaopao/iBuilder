@@ -465,6 +465,7 @@ final class GameScreenController: UIViewController {
     private var tvQuitCombo = false
     private var tvPadTimer: Timer?
     private var tvStickLogged = false
+    private var tvControllersSeen = -1
 
     /// Wire every connected controller; false while the framework is not loaded yet
     /// (the pad timer retries). Safe to call again: already-wired pads keep slots.
@@ -483,8 +484,15 @@ final class GameScreenController: UIViewController {
         // 0.3.26, dpad worked, stick right did nothing). Reading the pad state
         // every frame guarantees the analog axes reach dm_pad_set_player.
         if tvPadTimer == nil {
+            var tick = 0
             tvPadTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 60.0, repeats: true) { [weak self] _ in
                 guard let self else { return }
+                tick += 1
+                // Re-sync once a second: a controller whose connect notification
+                // was missed (or whose extendedGamepad appeared late) must still
+                // get wired -- unwired, its B button reads as the remote's Menu
+                // and its sticks do nothing (Everwarder 0.3.26).
+                if tick % 60 == 0 { self.syncTVControllers() }
                 for (slot, c) in self.tvControllers {
                     if let g = c.extendedGamepad { self.readTVPad(slot, g) }
                 }
@@ -495,7 +503,12 @@ final class GameScreenController: UIViewController {
     private var tvControllerObservers = false
 
     private func syncTVControllers() {
-        let now = GCController.controllers().filter { $0.extendedGamepad != nil }
+        let all = GCController.controllers()
+        if all.count != tvControllersSeen {
+            tvControllersSeen = all.count
+            RunJournal.app("manettes TV vues : \(all.count) [\(all.map { "\($0.productCategory) ext=\($0.extendedGamepad != nil)" }.joined(separator: ", "))]")
+        }
+        let now = all.filter { $0.extendedGamepad != nil }
         // free slots of pads that went away, nothing stays pressed
         for (slot, c) in tvControllers where !now.contains(where: { $0 === c }) {
             c.extendedGamepad?.valueChangedHandler = nil
@@ -622,7 +635,11 @@ final class GameScreenController: UIViewController {
                 // With a physical controller connected its Menu button is Plus in
                 // game (startTVControllers); quitting is L3+R3 then. The remote's
                 // Menu (no controller) asks to quit.
-                if DeviceCompat.isTV, tvControllers.isEmpty { askToQuit() }
+                // B on a physical controller also arrives as a Menu press on
+                // tvOS: it is a game button, never an exit. Only the Siri
+                // Remote's Menu (no controller connected at all) asks to quit;
+                // with a controller, quitting is L3+R3.
+                if DeviceCompat.isTV, GCController.controllers().isEmpty { askToQuit() }
             } else if let bit = Self.remoteBit(press.type) {
                 remoteBits |= bit; handled = true
             }
