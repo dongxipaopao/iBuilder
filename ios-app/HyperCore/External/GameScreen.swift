@@ -145,8 +145,11 @@ final class GameScreenController: UIViewController {
         if Self.debugPlayer { startDebug() } else { lifecycle = GameLifecycle() }
     }
 
+    override var canBecomeFirstResponder: Bool { true }
+
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
+        becomeFirstResponder()   // Siri Remote presses land here, not on SwiftUI focus
         if Self.debugPlayer, ProcessInfo.processInfo.arguments.contains("-debugTV"), let phone = view.window?.windowScene {
             ExternalDisplay.shared.useDebugDisplay(phone)   // the phone's own scene plays the external display
         }
@@ -178,9 +181,11 @@ final class GameScreenController: UIViewController {
     // MARK: The touch gamepad
 
     private func tryMakePad() {
-        // No touch pad on a TV (no touchscreen; it would cover the picture and steal focus).
-        // Input there is the game controller / Siri Remote, handled by the host.
-        if DeviceCompat.isTV { padTimer?.invalidate(); padTimer = nil; return }
+        // On a TV the pad view is still created: DmGamepad's init is what wires physical
+        // controllers (GCController -> dm_pad_set_player) and its controls hide themselves
+        // under TARGET_OS_TV. Skipping creation (the old TV early-return) left every
+        // controller dead in game (Everwarder 0.3.23: only Menu worked, via the system).
+        // The view takes no touches/focus on TV; the Siri Remote is mapped in pressesBegan.
         if onDisplay, !syncedTVToHost,
            "dm_front_set_layer".withCString({ ibuilder_host_symbol($0) }) != nil {
             ExternalDisplay.shared.syncHostAttachment()
@@ -206,6 +211,7 @@ final class GameScreenController: UIViewController {
         }
         padTimer?.invalidate(); padTimer = nil
         let pad = Unmanaged<UIView>.fromOpaque(raw).takeRetainedValue()
+        if DeviceCompat.isTV { pad.isUserInteractionEnabled = false }
         self.pad = pad
         pad.isHidden = guideUp
         if game.superview == view {
@@ -438,6 +444,62 @@ final class GameScreenController: UIViewController {
             snapBtn.trailingAnchor.constraint(equalTo: cover.safeAreaLayoutGuide.trailingAnchor, constant: -16),
         ])
         tvCover = cover; tvMenu = menu; tvSub = sub
+    }
+
+    // MARK: Siri Remote (tvOS)
+
+    /// Remote buttons held right now, as DM_BTN bits (dm_input.h: A0 B1 X2 Y3 ... Plus10
+    /// Minus11 Left12 Up13 Right14 Down15), fed through the host's dm_input_set -- the
+    /// keyboard/touch path, ORed with any physical controller by the host.
+    private var remoteBits: UInt64 = 0
+
+    private func sendRemote() {
+        typealias Fn = @convention(c) (UInt64, Int32, Int32, Int32, Int32) -> Void
+        guard let raw = "dm_input_set".withCString({ ibuilder_host_symbol($0) }) else { return }
+        let lx: Int32 = remoteBits & (1 << 12) != 0 ? -32767 : remoteBits & (1 << 14) != 0 ? 32767 : 0
+        let ly: Int32 = remoteBits & (1 << 13) != 0 ? 32767 : remoteBits & (1 << 15) != 0 ? -32767 : 0
+        unsafeBitCast(raw, to: Fn.self)(remoteBits, lx, ly, 0, 0)
+    }
+
+    private static func remoteBit(_ type: UIPress.PressType) -> UInt64? {
+        switch type {
+        case .select: return 1 << 0        // A
+        case .playPause: return 1 << 10    // Plus
+        case .leftArrow: return 1 << 12
+        case .upArrow: return 1 << 13
+        case .rightArrow: return 1 << 14
+        case .downArrow: return 1 << 15
+        default: return nil
+        }
+    }
+
+    override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        var handled = false
+        for press in presses {
+            if press.type == .menu {
+                // Menu must not dismiss the cover under a running engine (the game kept
+                // sounding on the home screen and could not be re-entered): ask instead.
+                handled = true
+                if DeviceCompat.isTV { askToQuit() }
+            } else if let bit = Self.remoteBit(press.type) {
+                remoteBits |= bit; handled = true
+            }
+        }
+        if handled { sendRemote() } else { super.pressesBegan(presses, with: event) }
+    }
+
+    override func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        var handled = false
+        for press in presses {
+            if press.type == .menu { handled = true }
+            else if let bit = Self.remoteBit(press.type) { remoteBits &= ~bit; handled = true }
+        }
+        if handled { sendRemote() } else { super.pressesEnded(presses, with: event) }
+    }
+
+    override func pressesCancelled(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        remoteBits = 0; sendRemote()
+        super.pressesCancelled(presses, with: event)
     }
 
     // MARK: Quit

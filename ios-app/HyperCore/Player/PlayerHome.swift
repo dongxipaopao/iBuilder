@@ -53,10 +53,17 @@ struct PlayerRoot: View {
                     LaunchBreadcrumb.markPlay("play-cover")
                     // same order as the app's player: the present path first, a snapshot of the save, then the boot
                     GameLayerRegistry.requestedMode = Engine.metalFXRequestedMode(word: game.flags, gameID: game.id)
-                    _ = Saves.snapshot(titleID: game.id, origin: .auto)
-                    LaunchBreadcrumb.markPlay("play-snapshot")
-                    LaunchBreadcrumb.clearBootError()
-                    chain.play(game: game)
+                    if chain.running {
+                        // Resuming a game that never stopped (Menu dismissed the cover
+                        // under it): re-attach the new screen's layer, do not reboot.
+                        LaunchBreadcrumb.markPlay("play-resume")
+                        Task { _ = await GameLayerRegistry.attach() }
+                    } else {
+                        _ = Saves.snapshot(titleID: game.id, origin: .auto)
+                        LaunchBreadcrumb.markPlay("play-snapshot")
+                        LaunchBreadcrumb.clearBootError()
+                        chain.play(game: game)
+                    }
                 }
             }
             .modifier(HeatAlert())
@@ -64,6 +71,7 @@ struct PlayerRoot: View {
 
     private func start(_ game: GameEntry) {
         LaunchBreadcrumb.markPlay("play-tap")
+        if chain.running { playing = game; return }   // resume the running game, no reboot
         func blocked(_ stage: String, _ why: String) {
             LaunchBreadcrumb.markPlay(stage)
             RunJournal.app("play blocked: \(why)")
@@ -152,7 +160,7 @@ struct PlayerHome: View {
 
     private var canPlay: Bool {
         guard let game else { return false }
-        return game.built && !chain.running && DeviceCompat.canRun && shaderPack.ready && gameFilesReady
+        return game.built && DeviceCompat.canRun && shaderPack.ready && gameFilesReady   // chain.running = resume, still tappable
     }
 
     var body: some View {
@@ -219,7 +227,7 @@ struct PlayerHome: View {
 
                         VStack(spacing: 8) {
                             Button { play(game) } label: {
-                                Label(chain.running ? "En cours…" : "Jouer", systemImage: "play.fill")
+                                Label(chain.running ? "继续游戏" : "Jouer", systemImage: "play.fill")
                                     .font(Theme.display(TVLayout.size(19, tv: 28), .bold))
                                     .foregroundStyle(canPlay ? palette.onPrimary : Theme.dim)
                                     .frame(maxWidth: .infinity)

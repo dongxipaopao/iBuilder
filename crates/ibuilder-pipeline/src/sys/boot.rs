@@ -817,7 +817,7 @@ impl DlopenBoot {
                 sys::unsetenv(k);
             }
             log.line("[gameapp] guest memory is sparse-file backed (DM_GUEST_FILE=1): the VA block is still reserved after the dlopen (PROT_NONE, no footprint) and the files map over it");
-            vm::rebalance_profile(req.profile, req.framework, &|line| log.line(line));
+            vm::rebalance_profile(req.profile, req.framework, Some(&v.docs.guest_log()), &|line| log.line(line));
         }
         crate::sys::signals::note_step("dlopen-framework");
         log.line("[gameapp] step: dlopen-framework");
