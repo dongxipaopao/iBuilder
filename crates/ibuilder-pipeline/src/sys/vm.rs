@@ -477,6 +477,15 @@ pub fn rebalance_learned(
     if heap <= HEAP_FLOOR {
         return None;
     }
+    if alias <= 0x1000_0000 {
+        // The profile already put the alias region at its floor and sized the heap region for the game (a heap-setting game
+        // with no virtual-address memory, Snowboarding the Next Phase on Apple TV 2026-12-13: reserve 4 GiB / alias 256 MB /
+        // heap 3.25 GiB). Trading that heap for a 2.5 GiB alias region nobody asked for killed the first boot at
+        // SetHeapSize; the second boot only worked because the learned heap need above undid it. Keep the alias region
+        // where the profile put it and give the rest of the block to the heap, from the first boot.
+        let heap_new = fit.checked_sub(FRONT + stack + alias)?;
+        return (heap_new > HEAP_FLOOR).then_some((fit, alias, stack));
+    }
     let alias_new = fit.checked_sub(FRONT + stack + HEAP_FLOOR)?;
     (alias_new > alias).then_some((fit, alias_new, stack))
 }
@@ -608,8 +617,9 @@ pub fn rebalance_profile(profile: &Path, framework: &Path, guest_log: Option<&Pa
     let g = |v: u64| v as f64 / 1_073_741_824.0;
     say(&format!(
         "[gameapp] as-rebalance: the profile's {:.2} GB block cannot fit beside the framework's {:.2} GB span in this process's {:.2} GB hole (in either order), {}: block {:.2} GB, alias {:.2} GB instead of {:.2} GB, heap {:.2} GB, stack {:.2} GB",
-        if heap_need.is_some_and(|n| n > HEAP_FLOOR) { "the last boot proved the game sets a heap that size, so the alias region gives way" } else { "so the heap region gives way" },
-        g(reserve), g(span), g(hole), g(fit), g(alias_new), g(alias), g(heap_new), g(stack_new)
+        g(reserve), g(span), g(hole),
+        if heap_need.is_some_and(|n| n > HEAP_FLOOR) { "the last boot proved the game sets a heap that size, so the alias region gives way" } else if alias <= 0x1000_0000 { "the profile already floored the alias region and sized the heap, so the heap keeps the rest" } else { "so the heap region gives way" },
+        g(fit), g(alias_new), g(alias), g(heap_new), g(stack_new)
     ));
     true
 }
@@ -780,6 +790,13 @@ mod tests {
         assert_eq!(
             rebalance_learned(0x1_4000_0000, 0x5000_0000, 0x1000_0000, 0x1_8000_0000, 0x8291_8000, None),
             Some((0xf800_0000, 0xa000_0000, 0x800_0000))
+        );
+        // Snowboarding the Next Phase (Apple TV 2026-12-13): profile reserve 4 GiB / alias 256 MB (already at the floor) /
+        // heap 3.25 GiB. No learned heap yet on the first boot: the alias region stays floored and the heap keeps 3.25 GiB,
+        // instead of the alias-priority layout (alias 2.5 GiB / heap 1 GiB) that crashed that first boot.
+        assert_eq!(
+            rebalance_learned(0x1_0000_0000, 0x1000_0000, 0x1000_0000, 0x1_8000_0000, 0x8291_8000, None),
+            Some((0xf800_0000, 0x1000_0000, 0x800_0000))
         );
         // a proven heap at or below the floor changes nothing
         assert_eq!(
