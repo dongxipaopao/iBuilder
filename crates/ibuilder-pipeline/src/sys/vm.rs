@@ -16,6 +16,17 @@
 //! process's one 6 GiB hole: largest free 3.96 GiB, `FATAL reserve guest AS (5.00 GiB, errno 12)` (Everwarder on Apple TV, 0.3.20). So a guest-file boot
 //! reserves exactly like an anonymous one, and when the remaining hole is smaller than the profile's block the alias region shrinks in 128 MB steps and
 //! then the stack region to 128 MB (DM_ALIAS_SIZE / DM_STACK_SIZE tell the engine the sizes it actually got; the heap is never shrunk).
+//!
+//! That order is wrong when the heap region is the oversized part. Everwarder on Apple TV (0.3.22): the process has ONE 6 GiB hole, the framework's
+//! segment span takes 2.04 GiB of it (the host's __DATA_CONST/__DATA are linked at 0x7ffc0000/0x80000000, so the span is mostly the empty game hole),
+//! and the profile's 5 GiB block (256 MB front + 3.25 GiB heap + 256 MB stack + 1.25 GiB alias, the heap presized to the whole application pool)
+//! cannot fit beside it in either order -- 5 + 2.04 > 6, so reserving the guest block BEFORE the dlopen only leaves the framework nowhere to land
+//! (trap 25: `vm_allocate(size=0x827CA000)` fails). Shrinking the alias to its 256 MB floor left Unity's allocator no room: it mapped 2.01 GiB of
+//! alias before its first frames on the simulator and died on the TV with ALLOC_FAULT / SIGSEGV at nnMain, the 3.25 GiB heap region untouched.
+//! So a guest-file (TV) boot first REBALANCES the profile to the hole that will actually be left after the dlopen ([`rebalance_profile`], before
+//! the dlopen, in the profile file the engine reads): the block is what fits, the heap region gives way down to a 1 GiB floor, the stack region to
+//! 128 MB, and everything else goes to the alias region (Everwarder: 3.875 GiB block, 1 GiB heap, 2.5 GiB alias). Only when that gives the alias
+//! region MORE than the profile had; otherwise the profile and the old shrink order stand.
 
 use crate::env::Env;
 use crate::tsv::profile_hex;
@@ -406,6 +417,153 @@ pub fn reserve_block(profile: &Path, env: &dyn Env, say: &dyn Fn(&str)) -> Optio
     Some((addr, size))
 }
 
+/// The fixed 256 MB in front of the heap region (`hle_svc.c` mem_init_once's partition).
+pub const FRONT: u64 = 0x1000_0000;
+/// The heap region is never rebalanced below this: a game that sets a heap still gets a real one, and the heap check can grow it next boot.
+pub const HEAP_FLOOR: u64 = 0x4000_0000;
+/// The stack region a rebalanced profile takes (the floor `reserve_candidates` already shrinks to).
+pub const STACK_FLOOR: u64 = 0x800_0000;
+
+/// How a profile's block is rebalanced to the hole left after the framework's dlopen, pure: `(reserve, alias, stack)` for the profile file, or
+/// `None` to leave the profile alone. The block is the hole less the framework's segment span, rounded down to the 128 MB steps the reserve
+/// shrinks in; the heap region gives way to [`HEAP_FLOOR`] and the stack region to [`STACK_FLOOR`], the rest is alias region. `None` when the
+/// profile's block already fits beside the framework, when its heap region is already at the floor (nothing to give), or when the alias region
+/// would not grow (the old shrink order is then at least as good). Everwarder on a TV: reserve 5 GiB / alias 1.25 GiB / stack 256 MB, a 6 GiB
+/// hole and a 0x82918000 framework span give a 3.875 GiB block with a 2.5 GiB alias region and a 1 GiB heap region.
+pub fn rebalance(reserve: u64, alias: u64, stack: u64, hole: u64, framework_span: u64) -> Option<(u64, u64, u64)> {
+    if reserve == 0 || alias == 0 || alias >= reserve || stack >= reserve {
+        return None;
+    }
+    let heap = reserve.checked_sub(FRONT.checked_add(stack)?.checked_add(alias)?)?;
+    if heap <= HEAP_FLOOR {
+        return None;
+    }
+    let fit = hole.checked_sub(framework_span)? & !(STACK_FLOOR - 1);
+    if fit >= reserve {
+        return None; // the profile's block fits beside the framework: nothing to rebalance
+    }
+    let stack = stack.min(STACK_FLOOR);
+    let alias_new = fit.checked_sub(FRONT + stack + HEAP_FLOOR)?;
+    (alias_new > alias).then_some((fit, alias_new, stack))
+}
+
+/// The address-space span a Mach-O image will occupy when dyld maps it: the highest segment end less the lowest segment start (the framework's
+/// 2.04 GiB, mostly the empty range below the host's high __DATA_CONST/__DATA). `None` when the file is not a thin 64-bit Mach-O we can read.
+pub fn framework_span(path: &Path) -> Option<u64> {
+    use std::io::Read;
+    let mut head = vec![0u8; 256 << 10];
+    let n = std::fs::File::open(path).ok()?.read(&mut head).ok()?;
+    head.truncate(n);
+    let u32le = |at: usize| -> Option<u32> {
+        head.get(at..at + 4)
+            .map(|b| u32::from_le_bytes(b.try_into().unwrap()))
+    };
+    let u64le = |at: usize| -> Option<u64> {
+        head.get(at..at + 8)
+            .map(|b| u64::from_le_bytes(b.try_into().unwrap()))
+    };
+    if u32le(0)? != 0xfeed_facf {
+        return None; // MH_MAGIC_64, little-endian: the only shape the assembler writes
+    }
+    let ncmds = u32le(16)? as usize;
+    let (mut lo, mut hi, mut at) = (u64::MAX, 0u64, 32usize); // mach_header_64 is 32 bytes
+    for _ in 0..ncmds {
+        let (cmd, size) = (u32le(at)?, u32le(at + 4)? as usize);
+        if size < 8 {
+            return None;
+        }
+        if cmd == 0x19 {
+            // LC_SEGMENT_64: vmaddr at +24, vmsize at +32
+            let (vmaddr, vmsize) = (u64le(at + 24)?, u64le(at + 32)?);
+            if vmsize > 0 {
+                lo = lo.min(vmaddr);
+                hi = hi.max(vmaddr.checked_add(vmsize)?);
+            }
+        }
+        at += size;
+    }
+    (hi > lo).then(|| hi - lo)
+}
+
+/// Rebalance the profile file itself to this launch's hole (see the module doc): before the dlopen, so the engine and `reserve_block` read the
+/// same numbers. The original values ride in a `# as-rebalance orig ...` comment, so a second boot in a process whose profile was not rendered
+/// again rebalances from the original profile, not from last boot's fit. Returns whether the profile was rewritten.
+pub fn rebalance_profile(profile: &Path, framework: &Path, say: &dyn Fn(&str)) -> bool {
+    let Ok(text) = std::fs::read_to_string(profile) else {
+        return false;
+    };
+    let orig = text.lines().find_map(|l| {
+        let rest = l.strip_prefix("# as-rebalance orig ")?;
+        let get = |k: &str| {
+            rest.split_whitespace()
+                .find_map(|t| t.strip_prefix(k))
+                .and_then(|v| u64::from_str_radix(v.trim_start_matches("0x"), 16).ok())
+        };
+        Some((get("reserve=")?, get("alias=")?, get("stack=")?))
+    });
+    let (reserve, alias, stack) = orig.unwrap_or_else(|| {
+        (
+            profile_hex(profile, "mem_reserve").max(0) as u64,
+            profile_hex(profile, "mem_alias").max(0) as u64,
+            profile_hex(profile, "mem_stack").max(0) as u64,
+        )
+    });
+    let stack = if stack >= 0x400_0000 { stack } else { 0x1000_0000 };
+    let (Some((_, hole)), Some(span)) = (address_space(), framework_span(framework)) else {
+        return false;
+    };
+    // the engine's block carries mem_alias_align's padding on top of the profile's reserve (memfit::guest_block): it comes out of the hole too
+    let pad = (profile_hex(profile, "mem_alias_align") - 0x4000).max(0) as u64;
+    let hole = hole.saturating_sub(pad);
+    let Some((fit, alias_new, stack_new)) = rebalance(reserve, alias, stack, hole, span) else {
+        return false;
+    };
+    let heap_new = fit - FRONT - stack_new - alias_new;
+    let mut out: Vec<String> = Vec::new();
+    let mut done = std::collections::BTreeSet::new();
+    for line in text.lines() {
+        if line.starts_with("# as-rebalance orig ") {
+            continue;
+        }
+        let key = line.split('\t').next().unwrap_or("").trim();
+        let value = match key {
+            "mem_reserve" => Some(fit),
+            "mem_alias" => Some(alias_new),
+            "mem_stack" => Some(stack_new),
+            _ => None,
+        };
+        match value {
+            Some(v) if !line.starts_with('#') => {
+                out.push(format!("{key}\t{v:#x}"));
+                done.insert(key.to_string());
+            }
+            _ => out.push(line.to_string()),
+        }
+    }
+    for (key, v) in [
+        ("mem_reserve", fit),
+        ("mem_alias", alias_new),
+        ("mem_stack", stack_new),
+    ] {
+        if !done.contains(key) {
+            out.push(format!("{key}\t{v:#x}"));
+        }
+    }
+    out.push(format!(
+        "# as-rebalance orig reserve={reserve:#x} alias={alias:#x} stack={stack:#x}"
+    ));
+    if std::fs::write(profile, out.join("\n") + "\n").is_err() {
+        say("[gameapp] as-rebalance: the profile could not be rewritten, the block will shrink the alias region as before");
+        return false;
+    }
+    let g = |v: u64| v as f64 / 1_073_741_824.0;
+    say(&format!(
+        "[gameapp] as-rebalance: the profile's {:.2} GB block cannot fit beside the framework's {:.2} GB span in this process's {:.2} GB hole (in either order), so the heap region gives way: block {:.2} GB, alias {:.2} GB instead of {:.2} GB, heap {:.2} GB, stack {:.2} GB",
+        g(reserve), g(span), g(hole), g(fit), g(alias_new), g(alias), g(heap_new), g(stack_new)
+    ));
+    true
+}
+
 /// `gameapp_as_reserve`'s decision, before anything is taken: does this launch reserve now, later (right after the dlopen), or never?
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ReserveWhen {
@@ -531,6 +689,56 @@ mod tests {
             .unwrap();
         assert_eq!(fit, (0x1000_0000, 0x800_0000));
         assert_eq!(rest + fit.1 + fit.0, 0xF800_0000); // 3.875 GiB
+    }
+
+    #[test]
+    fn rebalance_gives_the_heap_to_the_alias_in_the_tv_hole() {
+        // Everwarder on Apple TV (0.3.22 log): profile reserve 5 GiB / alias 1.25 GiB / stack 256 MB (heap 3.25 GiB), one 6 GiB hole,
+        // framework span 0x82918000. The block that fits is 3.875 GiB; rebalanced it holds a 2.5 GiB alias region (the guest mapped 2.01 GiB
+        // of it before its first frames on the simulator) beside a 1 GiB heap region, instead of a 256 MB alias region and ALLOC_FAULT.
+        assert_eq!(
+            rebalance(0x1_4000_0000, 0x5000_0000, 0x1000_0000, 0x1_8000_0000, 0x8291_8000),
+            Some((0xf800_0000, 0xa000_0000, 0x800_0000))
+        );
+        // a hole the profile's block already fits beside the framework (an extended address space): untouched
+        assert_eq!(
+            rebalance(0x1_4000_0000, 0x5000_0000, 0x1000_0000, 64 << 30, 0x8291_8000),
+            None
+        );
+        // a heap region already at the floor has nothing to give: the old shrink order stands
+        assert_eq!(
+            rebalance(0x1_4000_0000, 0x1180_0000, 0x1000_0000, 0x1_8000_0000, 0x8291_8000),
+            None
+        );
+        // a hole so small the alias region would not grow: untouched
+        assert_eq!(
+            rebalance(0x1_4000_0000, 0x5000_0000, 0x1000_0000, 0xc000_0000, 0x8291_8000),
+            None
+        );
+    }
+
+    #[test]
+    fn framework_span_reads_the_segment_extent() {
+        let d = TempDir::new("vmspan");
+        let p = d.join("DmGameProbe");
+        // a thin arm64 Mach-O: __TEXT at 0 (93 MB), __DATA_CONST at 0x7ffc0000, __DATA at 0x80000000 (41 MB) -- the shipped host's layout
+        let mut img = vec![0u8; 32 + 3 * 72];
+        img[0..4].copy_from_slice(&0xfeed_facfu32.to_le_bytes());
+        img[16..20].copy_from_slice(&3u32.to_le_bytes());
+        for (i, (vmaddr, vmsize)) in [(0u64, 0x5d0_0000u64), (0x7ffc_0000, 0x1_4000), (0x8000_0000, 0x291_8000)]
+            .iter()
+            .enumerate()
+        {
+            let at = 32 + i * 72;
+            img[at..at + 4].copy_from_slice(&0x19u32.to_le_bytes());
+            img[at + 4..at + 8].copy_from_slice(&72u32.to_le_bytes());
+            img[at + 24..at + 32].copy_from_slice(&vmaddr.to_le_bytes());
+            img[at + 32..at + 40].copy_from_slice(&vmsize.to_le_bytes());
+        }
+        std::fs::write(&p, &img).unwrap();
+        assert_eq!(framework_span(&p), Some(0x8291_8000));
+        std::fs::write(&p, b"not a mach-o").unwrap();
+        assert_eq!(framework_span(&p), None);
     }
 
     #[test]
