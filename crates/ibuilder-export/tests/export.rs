@@ -143,6 +143,7 @@ fn adhoc_reference_export_layout() {
         "ExportedGame/documents/profile-derived/0100DFA027504000/derived.tsv",
         "ExportedGame/documents/games/0100DFA027504000/name.txt",
         "ExportedGame/documents/games/0100DFA027504000/icon.jpg",
+        "ExportedGame/documents/games/0100DFA027504000/save/GameData.bin",
         "ExportedGame/extract/flat/main.patched.bin",
         "ExportedGame/extract/flat/sdk.fixups.tsv",
         "ExportedGame/extract/RomFS.img.sparse",
@@ -151,9 +152,8 @@ fn adhoc_reference_export_layout() {
     ] {
         assert!(z.entries.contains_key(&format!("{APP}{n}")), "missing {n}");
     }
-    // what must not: the saves, the caches, the old seals and profile, the bridge (only a build needs it), the full image
+    // what must not: the caches, the old seals and profile, the bridge (only a build needs it), the full image
     for n in [
-        "ExportedGame/documents/games/0100DFA027504000/save/GameData.bin",
         "ExportedGame/documents/games/0100DFA027504000/rewrite-cache/x",
         "Frameworks/OpenSSL.framework/_CodeSignature/CodeResources",
         "embedded.mobileprovision",
