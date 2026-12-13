@@ -171,6 +171,10 @@ final class BootProgress: ObservableObject {
 struct BootOverlay: View {
     /// The picture is on an external display: this screen is the controller, its « sur la TV » cover is in the middle, the panel goes below it.
     var onDisplay = false
+    /// Resuming a game that never stopped: it already presented thousands of
+    /// frames, so the « first picture » line this panel waits for will never
+    /// come again -- no panel at all (Everwarder 0.3.26 resume stuck on it).
+    var resuming = false
     /// The chain's run ended without booting (nil while it is under way): the reason, in plain French.
     var failure: String?
     /// The card's button leaves the player: only the full-screen cover closes, the app is not quit.
@@ -179,7 +183,7 @@ struct BootOverlay: View {
 
     var body: some View {
         Group {
-            if progress.visible {
+            if progress.visible, !resuming {
                 VStack(spacing: 8) {
                     if progress.failure == nil {
                         ProgressView().progressViewStyle(.circular).tint(.white)
