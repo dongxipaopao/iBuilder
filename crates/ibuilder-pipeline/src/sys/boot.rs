@@ -798,15 +798,26 @@ impl DlopenBoot {
         // nnosInitialize, after the framework's 2.04 GiB span had taken the top of
         // the process's one 6 GiB hole (largest free 3.96 GiB, errno 12). Only a
         // stale DM_AS_AT from env.txt is cleared here; reserve_block sets a fresh
-        // one after the dlopen.
+        // one after the dlopen. Before that, the profile is rebalanced to the hole
+        // the framework will leave (vm::rebalance_profile): the profile's block and
+        // the framework's 2.04 GiB span cannot both fit a TV's one 6 GiB hole in
+        // either order, and shrinking the alias region to its floor starved Unity's
+        // allocator (Everwarder 0.3.22, ALLOC_FAULT at nnMain) while the heap region
+        // presized to the whole pool sat untouched -- so the heap gives way to the
+        // alias region instead. A stale DM_ALIAS_SIZE/DM_STACK_SIZE from env.txt (a
+        // phone tuning, up to 48 GiB of alias) would fight that profile, so both go
+        // too; reserve_block sets them again only if the block still lands short.
         let guest_file = std::env::var_os("DM_GUEST_FILE_DIR")
             .is_some_and(|d| !d.is_empty())
             || std::env::var("DM_GUEST_FILE").is_ok_and(|v| !v.is_empty() && v != "0");
         if guest_file {
             sys::setenv("DM_GUEST_FILE", "1");
-            crate::env::note_before_boot("DM_AS_AT");
-            sys::unsetenv("DM_AS_AT");
+            for k in ["DM_AS_AT", "DM_ALIAS_SIZE", "DM_STACK_SIZE"] {
+                crate::env::note_before_boot(k);
+                sys::unsetenv(k);
+            }
             log.line("[gameapp] guest memory is sparse-file backed (DM_GUEST_FILE=1): the VA block is still reserved after the dlopen (PROT_NONE, no footprint) and the files map over it");
+            vm::rebalance_profile(req.profile, req.framework, &|line| log.line(line));
         }
         crate::sys::signals::note_step("dlopen-framework");
         log.line("[gameapp] step: dlopen-framework");
