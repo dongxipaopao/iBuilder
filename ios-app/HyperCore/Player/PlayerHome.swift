@@ -14,6 +14,8 @@ import GameController
 struct PlayerRoot: View {
     @StateObject private var chain = ChainRunner()
     @State private var playing: GameEntry?
+    @State private var lastPlayed: GameEntry?
+    @State private var intentionalExit = false
     /// The export's shader library (« Sans les shaders »): the game does not start without it.
     @StateObject private var shaderPack = PlayerShaderPack()
 
@@ -33,6 +35,7 @@ struct PlayerRoot: View {
                 Group {
                     if DeviceCompat.isTV {
                         TVPlayerView(gameID: game.id, failure: chain.playFailure, resuming: chain.running) {
+                            intentionalExit = true
                             if chain.playFailure != nil {
                                 playing = nil
                             } else {
@@ -41,6 +44,7 @@ struct PlayerRoot: View {
                         }
                     } else {
                         PlayerView(title: game.name, gameID: game.id, failure: chain.playFailure) {
+                            intentionalExit = true
                             if chain.playFailure != nil {
                                 playing = nil
                             } else {
@@ -66,10 +70,23 @@ struct PlayerRoot: View {
                     }
                 }
             }
+            .onChange(of: playing?.id) { _, id in
+                if id != nil { intentionalExit = false; return }
+                // Belt and braces on TV: if a system back press still dismisses
+                // the cover under a running engine (B is a game button, never
+                // back), put the player straight back -- resume, no reboot.
+                guard DeviceCompat.isTV, chain.running, !intentionalExit, let game = lastPlayed else { return }
+                RunJournal.app("play cover dismissed by system under running engine; re-presenting")
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                    if playing == nil, chain.running, !intentionalExit { playing = game }
+                }
+            }
             .modifier(HeatAlert())
     }
 
     private func start(_ game: GameEntry) {
+        lastPlayed = game
+        intentionalExit = false
         LaunchBreadcrumb.markPlay("play-tap")
         if chain.running { playing = game; return }   // resume the running game, no reboot
         func blocked(_ stage: String, _ why: String) {
