@@ -32,7 +32,7 @@ struct PlayerRoot: View {
                 // overlay only; controllers are the host's business there.
                 Group {
                     if DeviceCompat.isTV {
-                        TVPlayerView(gameID: game.id, failure: chain.playFailure) {
+                        TVPlayerView(gameID: game.id, failure: chain.playFailure, resuming: chain.running) {
                             if chain.playFailure != nil {
                                 playing = nil
                             } else {
@@ -1043,13 +1043,23 @@ struct TVPlayerView: View {
     let gameID: String?
     var failure: String? = nil
     let onQuit: () -> Void
+    /// Captured once at presentation: chain.running turns true during a first
+    /// boot too, and that must not hide the boot panel mid-boot.
+    @State private var resuming: Bool
     @StateObject private var screen = GameScreenModel()
+
+    init(gameID: String?, failure: String? = nil, resuming: Bool = false, onQuit: @escaping () -> Void) {
+        self.gameID = gameID
+        self.failure = failure
+        self.onQuit = onQuit
+        _resuming = State(initialValue: resuming)
+    }
 
     var body: some View {
         ZStack {
             GameScreen(model: screen, gameID: gameID, onQuit: onQuit)
                 .ignoresSafeArea()
-            BootOverlay(onDisplay: screen.onDisplay, failure: failure)
+            BootOverlay(onDisplay: screen.onDisplay, resuming: resuming, failure: failure)
         }
         .background(Color.black.ignoresSafeArea())
         .onAppear { LaunchBreadcrumb.markPlay("play-tv-view") }
