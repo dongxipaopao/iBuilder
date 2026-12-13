@@ -16,9 +16,17 @@ import Compression
 /// Payloads are written as Deepmap2 "lossless" (method 3): a dmp2 header
 /// plus LZFSE segments of raw BGRA, which is the same family actool emits
 /// (method 2, predictor + LZFSE) with the predictor step skipped. The
-/// flattened rendition keeps its CELM compression id 4 (plain LZFSE of the
-/// raw pixels). Radiosity renditions are left as the template's muted
-/// placeholder: they only tint the focus glow.
+/// flattened rendition keeps its CELM compression id 4, whose payload is
+/// NOT a bare LZFSE stream: actool wraps it in a KCBC chunk container
+/// (three horizontal chunks, each `u64 0, u32 rows, u32 length` + an
+/// LZFSE stream of that many BGRA rows) and the CELM declared-length
+/// word holds the chunk count, not a byte length. Writing a bare stream
+/// with a byte length there (the pre-0.3.24 behaviour) left the layers
+/// fine — the focused home-screen icon showed the cover — but the
+/// flattened rendition undecodable, so the unfocused tile and every
+/// installer-side extraction of the icon rendered black. Radiosity
+/// renditions are left as the template's muted placeholder: they only
+/// tint the focus glow.
 enum TVIconCar {
     /// `render(width, height)` returns tightly packed BGRA pixels
     /// (premultiplied, alpha last), `width * height * 4` bytes.
@@ -122,10 +130,34 @@ enum TVIconCar {
 
         let body: [UInt8]
         let compressionID: Int
+        // The CELM declared-length word: a byte length for Deepmap2, but
+        // the KCBC chunk count for the flattened rendition (see above).
+        var declaredLength: Int? = nil
         if isFlattened {
-            guard let encoded = lzfse(raw) else { return nil }
-            body = encoded
+            // Mirror actool's KCBC layout exactly: three chunks of
+            // height/3 rows (240 -> 80, 480 -> 160, 768 -> 256 in the
+            // template), any remainder rows in the last chunk.
+            let chunkCount = height >= 3 ? 3 : 1
+            let baseRows = height / chunkCount
+            var container: [UInt8] = [UInt8]("KCBC".utf8)
+            func appendLE32(_ value: Int) {
+                container.append(UInt8(value & 0xff)); container.append(UInt8((value >> 8) & 0xff))
+                container.append(UInt8((value >> 16) & 0xff)); container.append(UInt8((value >> 24) & 0xff))
+            }
+            var row = 0
+            for chunk in 0..<chunkCount {
+                let rows = chunk == chunkCount - 1 ? height - row : baseRows
+                let slice = raw.subdata(in: (row * width * 4)..<((row + rows) * width * 4))
+                guard let encoded = lzfse(slice) else { return nil }
+                appendLE32(0); appendLE32(0)          // u64 zero, as actool writes
+                appendLE32(rows)
+                appendLE32(encoded.count)
+                container.append(contentsOf: encoded)
+                row += rows
+            }
+            body = container
             compressionID = 4
+            declaredLength = chunkCount
         } else if let encoded = lzfse(raw) {
             // Deepmap2 lossless: outer container, dmp2 header, one segment.
             var container: [UInt8] = []
@@ -176,7 +208,7 @@ enum TVIconCar {
             payload.append(UInt8((value >> 16) & 0xff)); payload.append(UInt8((value >> 24) & 0xff))
         }
         appendLE32(compressionID)
-        appendLE32(body.count)
+        appendLE32(declaredLength ?? body.count)
         payload.append(contentsOf: body)
 
         var out = Array(block[0..<payloadAt])
