@@ -48,7 +48,13 @@ struct GameScreen: UIViewControllerRepresentable {
     static func dismantleUIViewController(_ vc: GameScreenController, coordinator: ()) { vc.teardown() }
 }
 
-final class GameScreenController: UIViewController {
+// GCEventViewController, not UIViewController: on tvOS a pad's B/Menu generates a
+// UIPress .menu (back) that SwiftUI uses to dismiss the player cover, and neither
+// pressesBegan nor preferredSystemGestureState=.disabled stops it (0.3.28: B in
+// Everwarder's tutorial still exited home). With controllerUserInteractionEnabled
+// off, controller presses go to GameController only, never the responder chain /
+// focus engine -- the TVPort DmRootVC pattern. Every pad button is a game button.
+final class GameScreenController: GCEventViewController {
     let game: GameMetalView = GameView.makeMetalView()
     weak var model: GameScreenModel?
     var gameID: String?
@@ -115,6 +121,7 @@ final class GameScreenController: UIViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        if DeviceCompat.isTV { controllerUserInteractionEnabled = false }
         Self.current = self
         // the game runs in this process: the library's decoded covers give their memory back to it
         CoverImageCache.removeAll()
@@ -149,6 +156,7 @@ final class GameScreenController: UIViewController {
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
+        if DeviceCompat.isTV { controllerUserInteractionEnabled = false }
         becomeFirstResponder()   // Siri Remote presses land here, not on SwiftUI focus
         if Self.debugPlayer, ProcessInfo.processInfo.arguments.contains("-debugTV"), let phone = view.window?.windowScene {
             ExternalDisplay.shared.useDebugDisplay(phone)   // the phone's own scene plays the external display
@@ -162,6 +170,7 @@ final class GameScreenController: UIViewController {
     }
 
     func teardown() {
+        if DeviceCompat.isTV { controllerUserInteractionEnabled = true }
         guard !tornDown else { return }
         tornDown = true
         if Self.current === self { Self.current = nil }
@@ -677,9 +686,14 @@ final class GameScreenController: UIViewController {
 
     private func askToQuit() {
         guard presentedViewController == nil else { return }
+        if DeviceCompat.isTV { controllerUserInteractionEnabled = true }   // let the pad/remote walk the alert
         let alert = UIAlertController(title: Engine.quitAlertTitle, message: Engine.quitAlertMessage, preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: String(localized: "Quitter"), style: .destructive) { [weak self] _ in self?.onQuit() })
-        alert.addAction(UIAlertAction(title: String(localized: "Continuer à jouer"), style: .cancel))
+        alert.addAction(UIAlertAction(title: String(localized: "Continuer à jouer"), style: .cancel) { [weak self] _ in
+            guard let self else { return }
+            if DeviceCompat.isTV { self.controllerUserInteractionEnabled = false }
+            self.becomeFirstResponder()
+        })
         present(alert, animated: true)
     }
 
