@@ -26,7 +26,7 @@ pub struct ShaderMemoryGate {
 
 impl ShaderMemoryGate {
     /// A translation waits while less than this is left and another is running.
-    pub const LOW: u64 = 900 * MIB;
+    pub const LOW: u64 = 1600 * MIB;
     /// Kept for reference: a wait no longer times out into low memory (that let extra jobs in
     /// exactly when memory was short and iOS killed the build). One job always runs, so the
     /// gate cannot stall: waiters proceed as running jobs finish and free their memory.
