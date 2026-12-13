@@ -10,7 +10,7 @@ import MetalKit
 @MainActor
 enum GameLayerRegistry {
     private(set) static var layer: CAMetalLayer?
-    private static var retained = false
+    private static var retainedLayer: CAMetalLayer?
 
     /// Which present path the run being booted asks for.  Set by the screen that starts the run,
     /// before `attach()`.  `A1 pillarbox` is the default and the recommended mode: MetalFX writes a
@@ -128,9 +128,9 @@ enum GameLayerRegistry {
             try? await Task.sleep(nanoseconds: 50_000_000)
         }
         guard let layer else { return false }
-        if !retained {
+        if retainedLayer !== layer {
             Unmanaged.passRetained(layer)
-            retained = true
+            retainedLayer = layer
         }
         refresh(for: layer)
         let p = plan ?? MetalFXPlan.make(requested: .off,
@@ -148,6 +148,18 @@ enum GameLayerRegistry {
         NSLog("[metalfx] %@", p.reason)
         ibuilder_set_game_layer(Unmanaged.passUnretained(layer).toOpaque())
         gameapp_set_game_layer(Unmanaged.passUnretained(layer).toOpaque())
+        // Resume (Menu dismissed the cover under a running game, « Continuer » brings a
+        // NEW screen/layer): the boot's one dm_front_set_layer already happened, so
+        // storing the pointer alone left the engine presenting into the dead layer
+        // and the resume screen on « Préparation du jeu » forever (Everwarder
+        // 0.3.26). When the host is already loaded, hand the layer over directly.
+        // At first boot the symbol does not resolve yet and the boot hands it over
+        // right after the dlopen, as before.
+        if let raw = "dm_front_set_layer".withCString({ ibuilder_host_symbol($0) }) {
+            typealias SetLayer = @convention(c) (UnsafeMutableRawPointer) -> Void
+            unsafeBitCast(raw, to: SetLayer.self)(Unmanaged.passUnretained(layer).toOpaque())
+            NSLog("[gameapp] resume: new game layer handed to the loaded host (dm_front_set_layer)")
+        }
         return true
     }
 }
