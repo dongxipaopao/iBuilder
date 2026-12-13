@@ -33,9 +33,21 @@ enum DeviceCompat {
 
     /// « iPhone » or « iPad »: the product name in on-screen text (`String(localized: "Libre sur cet \(deviceWord)")`). Not translated:
     /// French « cet / l' / Sur mon », English « this / On My », Spanish « este / En mi » and Chinese « 我的 » fit both names.
-    static var deviceWord: String { UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "iPhone" }
+    static var deviceWord: String {
+        switch UIDevice.current.userInterfaceIdiom {
+        case .pad: return "iPad"
+        case .tv: return "Apple TV"
+        default: return "iPhone"
+        }
+    }
     /// The SF Symbol of this device (`iphone` / `ipad`), beside `deviceWord`.
-    static var deviceSymbol: String { UIDevice.current.userInterfaceIdiom == .pad ? "ipad" : "iphone" }
+    static var deviceSymbol: String {
+        switch UIDevice.current.userInterfaceIdiom {
+        case .pad: return "ipad"
+        case .tv: return "tv"
+        default: return "iphone"
+        }
+    }
     /// Running on an Apple TV (an exported tvOS player): iOS-only APIs (the Files picker, the
     /// pasteboard, share sheets, Photos, haptics, `volumeAvailableCapacityForImportantUsage`)
     /// do not exist there. The tvOS export weak-imports them so the image loads, but a weak
