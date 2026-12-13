@@ -492,7 +492,10 @@ final class GameScreenController: UIViewController {
                 // was missed (or whose extendedGamepad appeared late) must still
                 // get wired -- unwired, its B button reads as the remote's Menu
                 // and its sticks do nothing (Everwarder 0.3.26).
-                if tick % 60 == 0 { self.syncTVControllers() }
+                if tick % 60 == 0 {
+                    self.syncTVControllers()
+                    if !self.isFirstResponder { self.becomeFirstResponder() }
+                }
                 for (slot, c) in self.tvControllers {
                     if let g = c.extendedGamepad { self.readTVPad(slot, g) }
                 }
@@ -518,6 +521,14 @@ final class GameScreenController: UIViewController {
         for c in now where !tvControllers.values.contains(where: { $0 === c }) {
             guard let slot = (0..<8).first(where: { tvControllers[$0] == nil }) else { break }
             tvControllers[slot] = c
+            // tvOS treats a pad's B (and Menu) as the system back gesture: the
+            // press reaches SwiftUI as Menu and dismisses the player cover
+            // before pressesBegan can claim it (Everwarder tutorial: B to skip
+            // exited to the home screen instead). Claim both buttons for the
+            // game, as the host does for Home/Share on the Mac.
+            for name in [GCInputButtonB, GCInputButtonMenu] {
+                c.physicalInputProfile.buttons[name]?.preferredSystemGestureState = .disabled
+            }
             RunJournal.app("manette TV : \(c.vendorName ?? c.productCategory) joueur \(slot + 1)")
             c.extendedGamepad?.valueChangedHandler = { [weak self] g, _ in self?.readTVPad(slot, g) }
             if let g = c.extendedGamepad { readTVPad(slot, g) }
