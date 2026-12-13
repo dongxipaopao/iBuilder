@@ -1064,7 +1064,6 @@ struct TVPlayerView: View {
         .background(Color.black.ignoresSafeArea())
         // Menu/B must never dismiss the player cover under a running engine:
         // B is a game button, quitting is L3+R3 (or the remote's Menu ask).
-        .onExitCommand { }
         .interactiveDismissDisabled(true)
         .onAppear { LaunchBreadcrumb.markPlay("play-tv-view") }
     }
