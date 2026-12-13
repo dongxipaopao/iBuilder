@@ -463,6 +463,8 @@ final class GameScreenController: UIViewController {
     /// (the host's pad_apple.h rule). L3+R3 together asks to quit.
     private var tvControllers: [Int: GCController] = [:]
     private var tvQuitCombo = false
+    private var tvPadTimer: Timer?
+    private var tvStickLogged = false
 
     /// Wire every connected controller; false while the framework is not loaded yet
     /// (the pad timer retries). Safe to call again: already-wired pads keep slots.
@@ -476,6 +478,18 @@ final class GameScreenController: UIViewController {
             observers.append(nc.addObserver(forName: .GCControllerDidDisconnect, object: nil, queue: .main) { [weak self] _ in self?.syncTVControllers() })
         }
         syncTVControllers()
+        // Poll as well as listen: valueChangedHandler alone left the sticks
+        // dead on the TV (buttons arrived, analog axes never did -- Everwarder
+        // 0.3.26, dpad worked, stick right did nothing). Reading the pad state
+        // every frame guarantees the analog axes reach dm_pad_set_player.
+        if tvPadTimer == nil {
+            tvPadTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 60.0, repeats: true) { [weak self] _ in
+                guard let self else { return }
+                for (slot, c) in self.tvControllers {
+                    if let g = c.extendedGamepad { self.readTVPad(slot, g) }
+                }
+            }
+        }
         return true
     }
     private var tvControllerObservers = false
@@ -491,6 +505,7 @@ final class GameScreenController: UIViewController {
         for c in now where !tvControllers.values.contains(where: { $0 === c }) {
             guard let slot = (0..<8).first(where: { tvControllers[$0] == nil }) else { break }
             tvControllers[slot] = c
+            RunJournal.app("manette TV : \(c.vendorName ?? c.productCategory) joueur \(slot + 1)")
             c.extendedGamepad?.valueChangedHandler = { [weak self] g, _ in self?.readTVPad(slot, g) }
             if let g = c.extendedGamepad { readTVPad(slot, g) }
         }
@@ -498,6 +513,7 @@ final class GameScreenController: UIViewController {
     }
 
     private func stopTVControllers() {
+        tvPadTimer?.invalidate(); tvPadTimer = nil
         for (slot, c) in tvControllers {
             c.extendedGamepad?.valueChangedHandler = nil
             sendTVPad(slot, 0, 0, 0, 0, 0)
@@ -536,9 +552,20 @@ final class GameScreenController: UIViewController {
         if g.dpad.up.isPressed { m |= 1 << 13 }
         if g.dpad.right.isPressed { m |= 1 << 14 }
         if g.dpad.down.isPressed { m |= 1 << 15 }
-        func axis(_ v: Float) -> Int32 { Int32(max(-1, min(1, v)) * 32767) }
-        sendTVPad(slot, m, axis(g.leftThumbstick.xAxis.value), axis(g.leftThumbstick.yAxis.value),
-                  axis(g.rightThumbstick.xAxis.value), axis(g.rightThumbstick.yAxis.value))
+        // Radial deadzone, rescaled so full tilt still reaches full scale.
+        func stick(_ x: Float, _ y: Float) -> (Int32, Int32) {
+            let mag = hypotf(x, y)
+            guard mag > 0.08 else { return (0, 0) }
+            let s = min(1, (mag - 0.08) / 0.92) / mag
+            return (Int32(max(-1, min(1, x * s)) * 32767), Int32(max(-1, min(1, y * s)) * 32767))
+        }
+        let l = stick(g.leftThumbstick.xAxis.value, g.leftThumbstick.yAxis.value)
+        let r = stick(g.rightThumbstick.xAxis.value, g.rightThumbstick.yAxis.value)
+        if !tvStickLogged, l.0 != 0 || l.1 != 0 || r.0 != 0 || r.1 != 0 {
+            tvStickLogged = true
+            RunJournal.app("manette TV : axes analogiques reçus (lx=\(l.0) ly=\(l.1) rx=\(r.0) ry=\(r.1))")
+        }
+        sendTVPad(slot, m, l.0, l.1, r.0, r.1)
         let combo = m & (1 << 4) != 0 && m & (1 << 5) != 0
         if combo, !tvQuitCombo { askToQuit() }
         tvQuitCombo = combo
