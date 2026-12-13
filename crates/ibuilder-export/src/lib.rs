@@ -377,17 +377,15 @@ fn game_file_exported(rel: &str, md: &fs::Metadata) -> bool {
     !(first.starts_with('.')
         || matches!(
             first,
-            "save"
-                | "saves"
-                | "save_device"
+            // save/save_device travel with the export (seeded only when absent on the
+            // target, ExportedGame user-owned): the TV player showed no save at all.
+            "saves"
                 | "snapshots"
                 | "captures"
                 | "rewrite-cache"
                 | "temp"
                 | "sessions.json"
                 // the engine's capacity records of the player's saves (hle_fs.c save_size_path, save_sync.c SIZE_FILES)
-                | "save.size"
-                | "save_device.size"
         )
         || rel == "env.txt.part"
         || md.file_type().is_symlink())

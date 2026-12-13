@@ -386,6 +386,8 @@ pub fn apply_boot(
                 dirs.len()
             ));
         }
+        let enabled = crate::store::enabled_mods(docs, tid).unwrap_or_default();
+        log(&format!("mods: {} enabled mod(s) for {tid}", enabled.len()));
         let cur_bid = read_current_main_bid(docs, tid);
         let cur_img = cur_bid
             .as_deref()
