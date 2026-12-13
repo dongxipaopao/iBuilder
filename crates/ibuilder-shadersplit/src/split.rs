@@ -35,7 +35,10 @@ use std::time::{Duration, Instant};
 /// 5: nxnative 2b67b381 (main: Tomodachi Life's 0x28-byte raw_shaders records, Visual Concepts' / BL's / Spelunky 2's readers; the pixel cover reads an NVN2 SPH at its own place;
 ///    the new readers of docs/SHADER-SPLIT-PORT-v153.md)
 /// 6: nxnative 100a5f2 (NX2Apple v1.5.4: separable unpaired BNSH cover, MVGL _vp/_fp pairing, main embedded SLLZ, Team Ninja GLSLC metadata, 14 new/updated formats of docs/SHADER-SPLIT-PORT-v154.md)
-pub const SPLIT_REV: u32 = 6;
+/// 7: memory streaming (0.3.32): a huge plain file is scanned in windows around magic hits, never read whole; a root whose Unreal archives gave shaders
+///    does not plain-scan its huge .pak/.utoc/.ucas again; main's and the Unreal archives' shaders are merged into the spill as they are decoded, one
+///    archive at a time, instead of all being resident until the jobs are planned
+pub const SPLIT_REV: u32 = 7;
 
 /// The shader split this build runs, as a short digest (`ShaderBackend::split_version`): the GLOBAL revision. A change to one reader bumps its revision in
 /// `record::READERS` instead, and only the games that need that reader are split again. The crate version in the digest is the one it started with (0.1.0): a release of the
@@ -449,6 +452,22 @@ impl Merged<'_> {
     }
 }
 
+/// Merge one decoded batch of shaders (an Unreal archive's, a `ue_shaders/` file's) into the spill at
+/// once: keyed here, deduplicated and checked by [`Merged::add`] exactly as the whole `found` list was,
+/// so no batch's bytes outlive the batch
+fn merge_found(
+    cx: &Ctx<'_>,
+    merged: &mut Merged<'_>,
+    found: Vec<Shader>,
+) -> Result<(), SplitError> {
+    let mut uniq: Vec<(String, Shader)> = Vec::with_capacity(found.len());
+    for s in found {
+        let key = cx.skey(&s.ctl, &s.code).map_err(|e| red(e.to_string()))?;
+        uniq.push((key, s));
+    }
+    merged.add(cx, uniq, Vec::new())
+}
+
 #[allow(clippy::too_many_arguments)] // one borrowed handle per input of the split context
 fn make_cx<'a>(
     prof: &'a Profile,
@@ -507,8 +526,6 @@ enum Work {
 }
 
 type Results = Vec<FileResult>;
-/// One main result: (the named shaders, the pairs).
-type MainResult = (Vec<(String, Shader)>, Vec<Pair>);
 
 /// Runs `n` jobs on `nthreads` threads and hands each result to `sink` **in job order**
 #[allow(clippy::too_many_arguments)]
@@ -666,10 +683,22 @@ pub fn split(
         map: HashMap::new(),
     };
 
+    // The merge (and its spill file) exists from the start: main's shaders and each Unreal archive's go
+    // into it as they are decoded, instead of every version's `found` staying resident until the jobs
+    // are planned (MotoGP23: main + all archives + the planners' indexes at once was a kill peak)
+    let mut merged = Merged {
+        keys: HashMap::new(),
+        order: Vec::new(),
+        pairs: BTreeSet::new(),
+        spill: Spill::create(opts.pkg_dir).map_err(io)?,
+        old: Vec::new(),
+        registered: &registered,
+        preferred: HashMap::new(),
+    };
+
     // ---- main(): the roots, the mains ----------------------------------------------------------------------------------------
     let mut files: Vec<FileRef> = Vec::new();
     let mut root_names: Vec<String> = Vec::new();
-    let mut results0: Vec<MainResult> = Vec::new(); // the main results (`results.append(('main', ...))`)
     let mut common: Option<HashMap<u32, String>> = None;
     let mut root_paths: Vec<PathBuf> = Vec::new();
     let mut romfs_found_any = false;
@@ -779,78 +808,10 @@ pub fn split(
                 );
             }
         }
-        // Unreal Engine shader code archives: decoded on the Mac into <version dir>/ue_shaders (uepak.py job / finish), else read from the version's paks here (uepak.rs `archives`)
-        {
-            let ued = romfs
-                .parent()
-                .map(|p| p.join("ue_shaders"))
-                .unwrap_or_else(|| PathBuf::from("ue_shaders"));
-            let mut names: Vec<String> = if ued.is_dir() {
-                fs::read_dir(&ued)
-                    .map_err(io)?
-                    .filter_map(|e| e.ok())
-                    .map(|e| e.file_name().to_string_lossy().into_owned())
-                    .filter(|n| n.ends_with(".ushaderbytecode") && !n.starts_with("._"))
-                    .collect()
-            } else {
-                Vec::new()
-            };
-            names.sort();
-            let rerr = |e: Failure| match e {
-                Failure::Unsupported(m) => SplitError::Unsupported(m),
-                e => red(e.to_string()),
-            };
-            if !names.is_empty() {
-                let before = found.len();
-                for nm in names {
-                    let b = fs::read(ued.join(&nm)).map_err(io)?;
-                    found.extend(
-                        crate::uepak::ue_shaders_file(&b, &format!("/ue_shaders/{nm}"))
-                            .map_err(rerr)?,
-                    );
-                }
-                if found.len() > before {
-                    romfs_found_any = true;
-                    uepak_roots_with_shaders.insert(root);
-                }
-            } else {
-                let mine: Vec<&FileRef> = files.iter().filter(|f| f.root == root).collect();
-                let tag_of = |f: &FileRef| -> String {
-                    let below = if tag.is_empty() {
-                        f.rel.as_str()
-                    } else {
-                        f.rel.strip_prefix(&format!("{tag}/")).unwrap_or(&f.rel)
-                    };
-                    let r = romfs.display().to_string();
-                    if r.ends_with('/') {
-                        format!("{r}{below}")
-                    } else {
-                        format!("{r}/{below}")
-                    }
-                };
-                let top = |f: &FileRef| -> Option<String> {
-                    let below = if tag.is_empty() {
-                        f.rel.as_str()
-                    } else {
-                        f.rel.strip_prefix(&format!("{tag}/"))?
-                    };
-                    (!below.contains('/')).then(|| below.to_string())
-                };
-                let before = found.len();
-                for (nm, sh) in
-                    crate::uepak::archives(&mine, &tag_of, zstd, mainnso, &top, opts.oodle)?
-                {
-                    found.extend(
-                        crate::uepak::ue_shaders(&sh, &format!("/ue_shaders/{nm}"))
-                            .map_err(rerr)?,
-                    );
-                }
-                if found.len() > before {
-                    romfs_found_any = true;
-                    uepak_roots_with_shaders.insert(root);
-                }
-            }
-        }
+        // main's own shaders are merged into the spill now, before the Unreal archives are decoded one
+        // at a time below: `found` used to accumulate main and every archive, then stay resident through
+        // the planners (the MotoGP23 peak). The archives' shaders merge through the same `Merged::add`,
+        // so first-copy, same-shader and registered-source behaviour is unchanged; they carry no pairs.
         // `uniq_keys(found)` (the rebased engine; the older one built `{skey(c, k): (w, s, c, k) for ...}` and let the LAST copy of a key win, at the position of the first): the first copy of a key
         // in main's list stays, and a later copy that is not the same shader is `red()`
         let mut order: Vec<String> = Vec::new();
@@ -903,7 +864,85 @@ pub fn split(
         for (p, s) in preferred {
             uniq[p].1 = s;
         }
-        results0.push((uniq, pairs));
+        merged.add(&cx, uniq, pairs)?;
+        // main's image (and the BL archive read with it) is done: give its memory back before the
+        // Unreal archives are decoded, not after them
+        drop(img);
+        drop(bl_data);
+        // Unreal Engine shader code archives: decoded on the Mac into <version dir>/ue_shaders (uepak.py job / finish), else read from the version's paks here (uepak.rs `archives_each`)
+        {
+            let ued = romfs
+                .parent()
+                .map(|p| p.join("ue_shaders"))
+                .unwrap_or_else(|| PathBuf::from("ue_shaders"));
+            let mut names: Vec<String> = if ued.is_dir() {
+                fs::read_dir(&ued)
+                    .map_err(io)?
+                    .filter_map(|e| e.ok())
+                    .map(|e| e.file_name().to_string_lossy().into_owned())
+                    .filter(|n| n.ends_with(".ushaderbytecode") && !n.starts_with("._"))
+                    .collect()
+            } else {
+                Vec::new()
+            };
+            names.sort();
+            let rerr = |e: Failure| match e {
+                Failure::Unsupported(m) => SplitError::Unsupported(m),
+                e => red(e.to_string()),
+            };
+            let mut ue_found = 0usize;
+            if !names.is_empty() {
+                for nm in names {
+                    let b = fs::read(ued.join(&nm)).map_err(io)?;
+                    let shaders = crate::uepak::ue_shaders_file(&b, &format!("/ue_shaders/{nm}"))
+                        .map_err(rerr)?;
+                    ue_found += shaders.len();
+                    merge_found(&cx, &mut merged, shaders)?;
+                }
+            } else {
+                let mine: Vec<&FileRef> = files.iter().filter(|f| f.root == root).collect();
+                let tag_of = |f: &FileRef| -> String {
+                    let below = if tag.is_empty() {
+                        f.rel.as_str()
+                    } else {
+                        f.rel.strip_prefix(&format!("{tag}/")).unwrap_or(&f.rel)
+                    };
+                    let r = romfs.display().to_string();
+                    if r.ends_with('/') {
+                        format!("{r}{below}")
+                    } else {
+                        format!("{r}/{below}")
+                    }
+                };
+                let top = |f: &FileRef| -> Option<String> {
+                    let below = if tag.is_empty() {
+                        f.rel.as_str()
+                    } else {
+                        f.rel.strip_prefix(&format!("{tag}/"))?
+                    };
+                    (!below.contains('/')).then(|| below.to_string())
+                };
+                crate::uepak::archives_each(
+                    &mine,
+                    &tag_of,
+                    zstd,
+                    mainnso,
+                    &top,
+                    opts.oodle,
+                    &mut |nm, sh| {
+                        let shaders =
+                            crate::uepak::ue_shaders(&sh, &format!("/ue_shaders/{nm}"))
+                                .map_err(rerr)?;
+                        ue_found += shaders.len();
+                        merge_found(&cx, &mut merged, shaders)
+                    },
+                )?;
+            }
+            if ue_found > 0 {
+                romfs_found_any = true;
+                uepak_roots_with_shaders.insert(root);
+            }
+        }
     }
     for romfs in &opts.dlc {
         let name = romfs
@@ -1046,7 +1085,20 @@ pub fn split(
         .iter()
         .filter(|f| {
             let k = (f.root, f.rel.clone());
-            !plan.taken.contains(&k)
+            // A huge Unreal container of a root whose archives already gave shaders is not plain-scanned
+            // again: the archives route extracted its shaders (and the inline route took its pak), so the
+            // raw scan only re-searched gigabytes for records already merged -- and, on a magic hit
+            // anywhere in it, read the whole container into memory (MotoGP23's kill). Small containers
+            // keep the old scan, and a root the archives gave nothing for keeps it at any size (streamed
+            // in windows by scan_plain_big, never whole).
+            let ue_container_done = uepak_roots_with_shaders.contains(&f.root)
+                && f.loc.len() > (256 << 20)
+                && {
+                    let lower = f.rel.to_ascii_lowercase();
+                    lower.ends_with(".pak") || lower.ends_with(".utoc") || lower.ends_with(".ucas")
+                };
+            !ue_container_done
+                && !plan.taken.contains(&k)
                 && !kit_taken.contains(&k)
                 && !mvgl_taken.contains(&k)
                 && !pka_taken.contains(&k)
@@ -1101,15 +1153,6 @@ pub fn split(
         batches.push(Work::Batch(Job { files: batch }));
     }
     let nj = opts.jobs.max(1);
-    let mut merged = Merged {
-        keys: HashMap::new(),
-        order: Vec::new(),
-        pairs: BTreeSet::new(),
-        spill: Spill::create(opts.pkg_dir).map_err(io)?,
-        old: Vec::new(),
-        registered: &registered,
-        preferred: HashMap::new(),
-    };
     let mcx = make_cx(
         &prof,
         zstd,
@@ -1120,9 +1163,6 @@ pub fn split(
         &findex,
         opts.oodle,
     );
-    for (uniq, pairs) in results0 {
-        merged.add(&mcx, uniq, pairs)?;
-    }
     let mut trees = Trees::new();
     // the scans to make again with the borrowed trees: a file (its index into `files`), or a CPK job's entries that needed a tree (ca4ffed4)
     enum Again {

@@ -195,3 +195,54 @@ pub fn find_from(src: &dyn Source, needle: &[u8], from: u64) -> io::Result<Optio
     }
     Ok(None)
 }
+
+/// Every offset at which one of `needles` occurs in the source, in order, searched in chunks of 1 MiB
+/// (with the overlap a needle needs) so that a huge file costs no memory. A hit in the overlap of two
+/// chunks is reported once, by the chunk it starts in. Past a million hits the search stops and the
+/// partial list comes back unsorted: the caller takes that as "dense" and scans the whole file in
+/// windows instead of trusting the offsets.
+pub fn hit_offsets(src: &dyn Source, needles: &[&[u8]]) -> io::Result<Vec<u64>> {
+    const CHUNK: usize = SEARCH_CHUNK;
+    let maxn = needles.iter().map(|n| n.len()).max().unwrap_or(1);
+    let finders: Vec<memchr::memmem::Finder<'_>> =
+        needles.iter().map(memchr::memmem::Finder::new).collect();
+    let len = src.len();
+    let mut buf = vec![0u8; CHUNK + maxn];
+    let mut hits: Vec<u64> = Vec::new();
+    let mut off = 0u64;
+    while off < len {
+        let want = ((len - off) as usize).min(CHUNK + maxn - 1);
+        let mut got = 0;
+        while got < want {
+            let k = src.read_at(off + got as u64, &mut buf[got..want])?;
+            if k == 0 {
+                break;
+            }
+            got += k;
+        }
+        let w = &buf[..got];
+        // hits starting at or past the next chunk's start belong to that chunk (its overlap repeats them)
+        let limit = if off + CHUNK as u64 >= len {
+            got
+        } else {
+            CHUNK.min(got)
+        };
+        for f in &finders {
+            for p in f.find_iter(w) {
+                if p < limit {
+                    hits.push(off + p as u64);
+                }
+            }
+        }
+        if hits.len() > (1 << 20) {
+            return Ok(hits);
+        }
+        if got < want || off + CHUNK as u64 >= len {
+            break;
+        }
+        off += CHUNK as u64;
+    }
+    hits.sort_unstable();
+    hits.dedup();
+    Ok(hits)
+}

@@ -2394,15 +2394,31 @@ pub const OODLE_WHY: &str = "Oodle is decoded only by the game's own decoder (Oo
 /// one version that `pak_shader_sources` routes to extraction, by file name (a later archive of the same name replaces an earlier one, as they are written into one folder), each as
 /// its decoded shaders. Sorted by name, as main() lists `ue_shaders/`. `main`: this version's ExeFS main (the AES key of an encrypted pak); `top(f)`: the name of a file at the top
 /// of the RomFS (the manifests that name the libraries), None for one below it.
-pub fn archives(
+///
+/// Streamed, in two passes: the first pass only plans (which container or pak entry wins each archive
+/// name, and the AES key that opens it), the second decodes the winners one at a time and hands each to
+/// `emit`, so one archive's decoded shaders are in memory at a time instead of every archive's at once
+/// (MotoGP23: the whole set, plus the copy the caller made of it, was a peak iOS killed the build at).
+/// A losing archive is never decoded now; the winner, the order and the names are the ones the
+/// collect-everything version gave.
+pub fn archives_each(
     files: &[&FileRef],
     path_of: &dyn Fn(&FileRef) -> String,
     zstd: &dyn Zstd,
     main: &std::path::Path,
     top: &dyn Fn(&FileRef) -> Option<String>,
     oodle_dec: Option<&dyn crate::oodle::OodleDecoder>,
-) -> Result<Vec<NamedArchive>, SplitError> {
-    let mut by_name: BTreeMap<String, Vec<(u8, Vec<u8>)>> = BTreeMap::new();
+    emit: &mut dyn FnMut(String, Vec<(u8, Vec<u8>)>) -> Result<(), SplitError>,
+) -> Result<(), SplitError> {
+    /// Where the winning copy of one archive name is decoded from in the second pass
+    enum Winner {
+        /// an IoStore shader library: (index into `tocs`, chunk index in it)
+        Io(usize, usize),
+        /// a pak entry: (the pak, the path messages name it by, the entry name, its AES key)
+        Pak(FileRef, String, String, Option<[u8; 32]>),
+    }
+    let mut winners: BTreeMap<String, Winner> = BTreeMap::new();
+    let mut chunk: HashMap<[u8; 12], (usize, usize)> = HashMap::new();
     let ue = |e: UeErr| match e {
         UeErr::Unsupported(m) => SplitError::Unsupported(m),
         e => SplitError::Red(e.text().to_string()),
@@ -2485,17 +2501,11 @@ pub fn archives(
             })
             .collect();
         let names = crate::uestore::archive_names(&manifests);
-        let mut chunk: HashMap<[u8; 12], (usize, usize)> = HashMap::new();
         for (t, toc) in tocs.iter().enumerate().rev() {
             for (k, c) in toc.ids.iter().enumerate() {
                 chunk.entry(*c).or_insert((t, k));
             }
         }
-        let oodle = |what: &str| {
-            UeErr::Unsupported(format!(
-                "Unreal Engine IoStore shader library with Oodle-compressed data ({what}). {OODLE_WHY}"
-            ))
-        };
         let mut seen = HashSet::new();
         for (t, toc) in tocs.iter().enumerate().rev() {
             for i in toc.of_type(IO_SHADER_LIBRARY) {
@@ -2512,23 +2522,7 @@ pub fn archives(
                     "{}.ushaderbytecode",
                     crate::uestore::io_library_name(&toc.ids[i], &names)
                 );
-                let sh = crate::uestore::io_archive(
-                    &tocs,
-                    t,
-                    i,
-                    &|c| chunk.get(c).copied(),
-                    &oodle,
-                    oodle_dec,
-                )
-                .map_err(|e| match e {
-                    UeErr::Value(m)
-                        if m.ends_with("the container is encrypted and no key was given") =>
-                    {
-                        SplitError::Red(format!("{m} (no pak index with the same encryption GUID)"))
-                    }
-                    e => ue(e),
-                })?;
-                by_name.insert(name, sh);
+                winners.insert(name, Winner::Io(t, i));
             }
         }
     }
@@ -2560,15 +2554,69 @@ pub fn archives(
             .into_iter()
             .filter(|n| n.ends_with(".ushaderbytecode") && pk.entry(n).is_ok_and(|e| !e.deleted))
         {
-            let b = pk.read(&name, zstd, oodle_dec, false).map_err(ue)?;
-            let what = format!("{path}: {name}");
-            let sh = decoded_shaders(&b, &what, oodle_dec).map_err(|e| match e {
-                Failure::Unsupported(m) => SplitError::Unsupported(m),
-                e => SplitError::Red(e.to_string()),
-            })?;
             let base = name.rsplit('/').next().unwrap_or(&name).to_string();
-            by_name.insert(base, sh);
+            winners.insert(base, Winner::Pak((*f).clone(), path.clone(), name, k));
         }
     }
-    Ok(by_name.into_iter().collect())
+    // every key is resolved and kept with its winner: the main image the key search cached goes back
+    // before anything is decoded
+    drop(keys);
+    // ---- second pass: decode the winners in name order, one archive in memory at a time
+    let oodle = |what: &str| {
+        UeErr::Unsupported(format!(
+            "Unreal Engine IoStore shader library with Oodle-compressed data ({what}). {OODLE_WHY}"
+        ))
+    };
+    for (name, winner) in winners {
+        let sh = match winner {
+            Winner::Io(t, i) => crate::uestore::io_archive(
+                &tocs,
+                t,
+                i,
+                &|c| chunk.get(c).copied(),
+                &oodle,
+                oodle_dec,
+            )
+            .map_err(|e| match e {
+                UeErr::Value(m)
+                    if m.ends_with("the container is encrypted and no key was given") =>
+                {
+                    SplitError::Red(format!("{m} (no pak index with the same encryption GUID)"))
+                }
+                e => ue(e),
+            })?,
+            Winner::Pak(f, path, entry, k) => {
+                let src = f
+                    .loc
+                    .open()
+                    .map_err(|e| SplitError::Red(format!("OSError: {e}")))?;
+                let pk = Pak::open(&path, &src, k).map_err(ue)?;
+                let b = pk.read(&entry, zstd, oodle_dec, false).map_err(ue)?;
+                let what = format!("{path}: {entry}");
+                decoded_shaders(&b, &what, oodle_dec).map_err(|e| match e {
+                    Failure::Unsupported(m) => SplitError::Unsupported(m),
+                    e => SplitError::Red(e.to_string()),
+                })?
+            }
+        };
+        emit(name, sh)?;
+    }
+    Ok(())
+}
+
+/// [`archives_each`], collecting every archive: for callers that want the whole set at once
+pub fn archives(
+    files: &[&FileRef],
+    path_of: &dyn Fn(&FileRef) -> String,
+    zstd: &dyn Zstd,
+    main: &std::path::Path,
+    top: &dyn Fn(&FileRef) -> Option<String>,
+    oodle_dec: Option<&dyn crate::oodle::OodleDecoder>,
+) -> Result<Vec<NamedArchive>, SplitError> {
+    let mut out: Vec<NamedArchive> = Vec::new();
+    archives_each(files, path_of, zstd, main, top, oodle_dec, &mut |name, sh| {
+        out.push((name, sh));
+        Ok(())
+    })?;
+    Ok(out)
 }

@@ -9,7 +9,7 @@ use crate::image::Loc;
 use crate::nvn::*;
 use crate::red;
 use crate::scan_types::*;
-use crate::source::{MemSource, Source, contains_each};
+use crate::source::{MemSource, Source, contains_each, hit_offsets};
 use crate::unity::{self, Trees, Val};
 use crate::zstd::{LZ4_FRAME_MAGIC, ZSTD_MAGIC};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -1294,6 +1294,14 @@ fn scan_file_in(cx: &Ctx<'_>, f: &FileRef) -> Res<FileResult> {
     // ---- the generic path: the bytes, decoded when they are zstd
     let big = src.len() > STREAM_MIN;
     let zstd_head = h4 == ZSTD_MAGIC;
+    // A huge file is never read whole (MotoGP23's multi-GB .pak: a container magic anywhere in it sent
+    // scan_plain_big to read_all and iOS killed the build, whatever the batch/thread caps said). It is
+    // searched in chunks and only the windows around a magic hit are scanned (scan_plain_big), even when
+    // its head is a container magic or a zstd frame: a stored record is still found, a compressed one is
+    // left out instead of taking the whole build down with it.
+    if src.len() > (256 << 20) {
+        return scan_plain_big(cx, f, &src, &head, trees);
+    }
     // a big file nothing at its start opens is searched in chunks: it is read whole only when a container magic is in it. A Unity serialized file of any size is read the same way
     // (through its tables and the objects of the classes asked for): the same readers run on the same bytes, without holding the whole file for each of the threads
     if !zstd_head
@@ -1464,8 +1472,85 @@ fn scan_plain_big(
     if !(seen[..8].iter().any(|&b| b) || by_head || sarc_yaz) {
         return Ok(FileResult::empty(rel));
     }
-    let d = src.read_all().map_err(ioerr)?;
-    scan_loaded(cx, rel, &d, &mut found)?;
+    // Whole only up to a cap (a head container up to a larger one: its table names members past any
+    // window). Past that the file is scanned in windows, never held: 32 MiB windows every 16 MiB, and
+    // only the windows a magic hit falls in (a multi-GB archive or movie with one stray "BAHS" in it
+    // costs one window, not a scan of every byte). A record of up to 16 MiB fits whole in some window;
+    // the overlap's duplicates are dropped by key as they are found, so `found` holds each shader once.
+    const WHOLE_MAX: u64 = 128 << 20;
+    const HEAD_WHOLE_MAX: u64 = 256 << 20;
+    if src.len() <= WHOLE_MAX || ((by_head || sarc_yaz) && src.len() <= HEAD_WHOLE_MAX) {
+        let d = src.read_all().map_err(ioerr)?;
+        scan_loaded(cx, rel, &d, &mut found)?;
+        return finish(cx, rel, found, std::iter::empty(), trees);
+    }
+    const WINDOW: u64 = 32 << 20;
+    const STEP: u64 = 16 << 20;
+    let hits = hit_offsets(src, &ns[..8]).map_err(ioerr)?;
+    let mut windows: std::collections::BTreeSet<u64> = std::collections::BTreeSet::new();
+    if hits.len() > (1 << 20) {
+        // dense with magics: every window, in order
+        let mut off = 0u64;
+        while off < src.len() {
+            windows.insert(off);
+            off += STEP;
+        }
+    } else {
+        for h in hits {
+            let base = h / STEP * STEP;
+            windows.insert(base);
+            if base >= STEP {
+                windows.insert(base - STEP);
+            }
+        }
+    }
+    if by_head || sarc_yaz {
+        windows.insert(0);
+    }
+    let mut index: HashMap<String, usize> = HashMap::new();
+    let (mut failed, mut first_err) = (0usize, String::new());
+    for off in windows {
+        let d = src.read(off, WINDOW as usize).map_err(ioerr)?;
+        if d.is_empty() {
+            continue;
+        }
+        let mut win: Vec<Shader> = Vec::new();
+        // a window can cut a container in half: that window's red line is not the file's (the next
+        // window holds the record whole), so it is counted and named once, and the shaders the window
+        // did give are kept. An unsupported container still ends the split, as a whole read would.
+        match scan_loaded(cx, rel, &d, &mut win) {
+            Ok(()) => {}
+            Err(Failure::Unsupported(m)) => return Err(Failure::Unsupported(m)),
+            Err(e) => {
+                failed += 1;
+                if first_err.is_empty() {
+                    first_err = e.to_string();
+                }
+            }
+        }
+        for sh in win {
+            let key = cx.skey(&sh.ctl, &sh.code)?;
+            match index.get(&key) {
+                Some(&i) => {
+                    if !cx.same_shader(&found[i], &sh)? {
+                        return Err(Failure::Red(format!(
+                            "key {key} is the same but the control section or code area differs ({})",
+                            sh.label
+                        )));
+                    }
+                }
+                None => {
+                    index.insert(key, found.len());
+                    found.push(sh);
+                }
+            }
+        }
+    }
+    if failed > 0 {
+        cx.print(&format!(
+            "[RED] {rel}: {failed} window(s) of the streamed scan could not be read whole (first: {first_err}); their other shaders are kept"
+        ));
+    }
     finish(cx, rel, found, std::iter::empty(), trees)
 }
 
