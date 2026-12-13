@@ -1,7 +1,7 @@
 //! `main()` of `shader_split.py` and `shader_device.split`: read every file of the game's RomFS (an image or a folder, the update's and the DLC's too) and its `main`, find the shaders,
 //! merge them by key, write `pkg/<stage>_<group>.bin` and `tables/{shader_map,shader_facts,shader_pairs,pso_pairs}.tsv`.
 //!
-//! Threads: the files are scanned in jobs of at most 16 files / 64 MiB by `jobs` worker threads (the Python's process pool, or the phone's thread pool); a job's result is memoised on disk
+//! Threads: the files are scanned in jobs of at most 4 files / 16 MiB by `jobs` worker threads (the Python's process pool, or the phone's thread pool); a job's result is memoised on disk
 //! ([`JobMemo`]) and every job goes through the caller's [`JobGate`] (the memory gate). The results are merged **in job order**, whatever order the threads finish in, so the
 //! output is the same for 1, 2 or 8 threads and for a split resumed from its memo.
 
@@ -543,7 +543,7 @@ fn run_pool<T: Send>(
     let stop = AtomicBool::new(false);
     // a worker does not start job `i` while the merge is more than `window` jobs behind it: the results that wait for their turn (the merge takes them in job order, and a
     // resumed split decodes them much faster than it merges them) are at most `window`, not all of them
-    let window = nthreads.max(1) + 2;
+    let window = nthreads.max(1);
     let ahead = (Mutex::new(0usize), Condvar::new());
     let (tx, rx) = mpsc::channel::<(usize, Result<T, String>)>();
     let total = n;
@@ -1080,8 +1080,8 @@ pub fn split(
     // Batches are capped by bytes as well as count: 16 large archives in one job held all their
     // shaders in memory until the merge (MotoGP23, 11 GB, was killed by iOS in this phase).
     // A file over the cap goes alone; order is unchanged, so the merged output is identical.
-    const BATCH_MAX_FILES: usize = 16;
-    const BATCH_MAX_BYTES: u64 = 64 << 20;
+    const BATCH_MAX_FILES: usize = 4;
+    const BATCH_MAX_BYTES: u64 = 16 << 20;
     let mut batch: Vec<FileRef> = Vec::new();
     let mut batch_bytes: u64 = 0;
     for f in plain {
