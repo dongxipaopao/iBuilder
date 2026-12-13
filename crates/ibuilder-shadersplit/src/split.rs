@@ -1,7 +1,7 @@
 //! `main()` of `shader_split.py` and `shader_device.split`: read every file of the game's RomFS (an image or a folder, the update's and the DLC's too) and its `main`, find the shaders,
 //! merge them by key, write `pkg/<stage>_<group>.bin` and `tables/{shader_map,shader_facts,shader_pairs,pso_pairs}.tsv`.
 //!
-//! Threads: the files are scanned in jobs of 16 files by `jobs` worker threads (the Python's process pool, or the phone's thread pool); a job's result is memoised on disk
+//! Threads: the files are scanned in jobs of at most 16 files / 64 MiB by `jobs` worker threads (the Python's process pool, or the phone's thread pool); a job's result is memoised on disk
 //! ([`JobMemo`]) and every job goes through the caller's [`JobGate`] (the memory gate). The results are merged **in job order**, whatever order the threads finish in, so the
 //! output is the same for 1, 2 or 8 threads and for a split resumed from its memo.
 
@@ -1077,11 +1077,29 @@ pub fn split(
     batches.extend(dn_jobs.into_iter().map(Work::Datnx));
     batches.extend(pka_jobs.into_iter().map(Work::Pka));
     batches.extend(idcl_jobs.into_iter().map(Work::Idcl));
-    batches.extend(
-        plain
-            .chunks(16)
-            .map(|c| Work::Batch(Job { files: c.to_vec() })),
-    );
+    // Batches are capped by bytes as well as count: 16 large archives in one job held all their
+    // shaders in memory until the merge (MotoGP23, 11 GB, was killed by iOS in this phase).
+    // A file over the cap goes alone; order is unchanged, so the merged output is identical.
+    const BATCH_MAX_FILES: usize = 16;
+    const BATCH_MAX_BYTES: u64 = 64 << 20;
+    let mut batch: Vec<FileRef> = Vec::new();
+    let mut batch_bytes: u64 = 0;
+    for f in plain {
+        let n = f.loc.len();
+        if !batch.is_empty()
+            && (batch.len() >= BATCH_MAX_FILES || batch_bytes.saturating_add(n) > BATCH_MAX_BYTES)
+        {
+            batches.push(Work::Batch(Job {
+                files: std::mem::take(&mut batch),
+            }));
+            batch_bytes = 0;
+        }
+        batch_bytes = batch_bytes.saturating_add(n);
+        batch.push(f);
+    }
+    if !batch.is_empty() {
+        batches.push(Work::Batch(Job { files: batch }));
+    }
     let nj = opts.jobs.max(1);
     let mut merged = Merged {
         keys: HashMap::new(),
