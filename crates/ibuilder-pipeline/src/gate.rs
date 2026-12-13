@@ -8,7 +8,7 @@ use crate::memory::MemSource;
 use crate::thermal::{Clock, ThermalGate};
 use crate::util::MIB;
 use std::sync::{Arc, Condvar, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 struct State {
     active: usize,
@@ -27,7 +27,9 @@ pub struct ShaderMemoryGate {
 impl ShaderMemoryGate {
     /// A translation waits while less than this is left and another is running.
     pub const LOW: u64 = 900 * MIB;
-    /// ... but never longer than this many seconds (the Python's `waited >= 30`).
+    /// Kept for reference: a wait no longer times out into low memory (that let extra jobs in
+    /// exactly when memory was short and iOS killed the build). One job always runs, so the
+    /// gate cannot stall: waiters proceed as running jobs finish and free their memory.
     pub const MAX_WAIT_S: f64 = 30.0;
 
     pub fn new(
@@ -71,8 +73,6 @@ impl ShaderMemoryGate {
             // Parallelism throttling is handled by `adaptive_parallel_cap()` below without per-call sleeps.
             t.wait(if t.gentle() { 2 } else { 3 }, "stage 3");
         }
-        let t0 = Instant::now();
-        let mut waited_polls = 0.0f64;
         let mut noted_wait = false;
         loop {
             // what the app is asked (the memory, a syscall; the thermal cap) is read before the lock, and its log is written after it: the other workers never wait behind them (review r3 §5.4)
@@ -87,14 +87,9 @@ impl ShaderMemoryGate {
                 let capped = cap.map(|c| st.active >= c).unwrap_or(false);
                 // a pause or cancel (`stop`) lets the job through at once: the build is winding down, and waiting for memory or for the other jobs would only delay it
                 let stopping = crate::stop::requested() != crate::stop::NONE;
-                let elapsed = if self.clock.is_real() {
-                    t0.elapsed().as_secs_f64()
-                } else {
-                    waited_polls
-                };
                 if st.active == 0
                     || stopping
-                    || (!capped && (left == 0 || left >= Self::LOW || elapsed >= Self::MAX_WAIT_S))
+                    || (!capped && (left == 0 || left >= Self::LOW))
                 {
                     st.active += 1;
                     break;
@@ -115,7 +110,6 @@ impl ShaderMemoryGate {
                     } else {
                         drop(st);
                         self.clock.sleep(0.25);
-                        waited_polls += 0.25;
                     }
                     continue;
                 }
