@@ -1343,6 +1343,14 @@ fn build_shaders_with_mode(ctx: &mut Ctx, mode: ShaderBuildMode) -> Result<Optio
     }
     // Reading: a worker can hold a whole archive (South Park: iOS ended the app at 483 of 499 files, the big ones last, six at a time); translating: a few hundred MB each (Grizzy: ended at 938 of 21,990 shaders).
     jobs = shader_jobs_for_memory(jobs, &*ctx.mem, &*ctx.log, 900 * MIB, "reading");
+    // Reading holds whole archives and their extracted shaders; on the phone two readers are
+    // enough (MotoGP23 was killed reading on more). Translation keeps its own count.
+    if !cfg!(target_os = "macos") && shader_jobs == 0 && jobs > 2 {
+        ctx.log(&format!(
+            "stage 3 shaders: reading on 2 threads instead of {jobs} (memory)"
+        ));
+        jobs = 2;
+    }
     build_jobs = shader_jobs_for_memory(
         build_jobs,
         &*ctx.mem,
