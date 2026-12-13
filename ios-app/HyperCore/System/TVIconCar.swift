@@ -17,14 +17,15 @@ import Compression
 /// plus LZFSE segments of raw BGRA, which is the same family actool emits
 /// (method 2, predictor + LZFSE) with the predictor step skipped. The
 /// flattened rendition keeps its CELM compression id 4, whose payload is
-/// NOT a bare LZFSE stream: actool wraps it in a KCBC chunk container
-/// (three horizontal chunks, each `u64 0, u32 rows, u32 length` + an
-/// LZFSE stream of that many BGRA rows) and the CELM declared-length
-/// word holds the chunk count, not a byte length. Writing a bare stream
-/// with a byte length there (the pre-0.3.24 behaviour) left the layers
-/// fine — the focused home-screen icon showed the cover — but the
-/// flattened rendition undecodable, so the unfocused tile and every
-/// installer-side extraction of the icon rendered black. Radiosity
+/// a KCBC chunk container: three horizontal chunks, EACH repeating the
+/// `KCBC` magic (`KCBC, u64 0, u32 rows, u32 length` + an LZFSE stream of
+/// that many raw BGRA rows), and the CELM declared-length word holds the
+/// chunk count, not a byte length. Top Shelf renditions are KCBC too
+/// (cid 11, a Deepmap2 container per chunk, declared length = chunk
+/// count). Writing the magic once for all chunks (0.3.24) or a bare
+/// stream (before) left the flattened rendition undecodable, so the
+/// unfocused tile and every installer-side extraction rendered black
+/// while the layers (focused tile) showed the cover. Radiosity
 /// renditions are left as the template's muted placeholder: they only
 /// tint the focus glow.
 enum TVIconCar {
@@ -128,77 +129,92 @@ enum TVIconCar {
               String(bytes: block[payloadAt..<(payloadAt + 4)], encoding: .ascii) == "MLEC" else { return nil }
         guard let raw = render(width, height), raw.count == width * height * 4 else { return nil }
 
-        let body: [UInt8]
-        let compressionID: Int
-        // The CELM declared-length word: a byte length for Deepmap2, but
-        // the KCBC chunk count for the flattened rendition (see above).
-        var declaredLength: Int? = nil
-        if isFlattened {
-            // Mirror actool's KCBC layout exactly: three chunks of
-            // height/3 rows (240 -> 80, 480 -> 160, 768 -> 256 in the
-            // template), any remainder rows in the last chunk.
-            let chunkCount = height >= 3 ? 3 : 1
-            let baseRows = height / chunkCount
-            var container: [UInt8] = [UInt8]("KCBC".utf8)
-            func appendLE32(_ value: Int) {
+        // KCBC chunking, exactly as actool writes it (verified against the
+        // template and a shipping tvOS catalog): EVERY chunk repeats the
+        // "KCBC" magic -- `KCBC, u64 0, u32 rows, u32 length, payload` --
+        // and the CELM declared-length word holds the chunk count. The
+        // 0.3.24 writer emitted the magic once for all chunks, so chunk 2
+        // failed to parse and the flattened rendition (unfocused tile,
+        // installer extraction) rendered black. Chunk row splits are read
+        // back from the template rendition being replaced.
+        func templateChunkRows() -> [Int]? {
+            var rows: [Int] = []
+            var at = payloadAt + 16
+            while at + 20 <= block.count,
+                  String(bytes: block[at..<(at + 4)], encoding: .ascii) == "KCBC" {
+                let r = le32(at + 12), len = le32(at + 16)
+                guard r > 0, len > 0, at + 20 + len <= block.count else { return nil }
+                rows.append(r)
+                at += 20 + len
+            }
+            return rows.reduce(0, +) == height ? rows : nil
+        }
+        func deepmap(_ pixels: Data, _ rows: Int) -> [UInt8]? {
+            // Deepmap2 lossless (method 3): outer container, dmp2 header, one
+            // LZFSE segment of raw BGRA; raw pixels when LZFSE fails (method 1).
+            var container: [UInt8] = []
+            func le32(_ value: Int) {
                 container.append(UInt8(value & 0xff)); container.append(UInt8((value >> 8) & 0xff))
                 container.append(UInt8((value >> 16) & 0xff)); container.append(UInt8((value >> 24) & 0xff))
             }
+            if let encoded = lzfse(pixels) {
+                le32(1); le32(4)
+                le32(12 + 4 + encoded.count); le32(0)
+                container.append(contentsOf: [UInt8]("dmp2".utf8))
+                container.append(3); container.append(1); container.append(0x0a); container.append(4)
+                container.append(UInt8(width & 0xff)); container.append(UInt8((width >> 8) & 0xff))
+                container.append(UInt8(rows & 0xff)); container.append(UInt8((rows >> 8) & 0xff))
+                le32(encoded.count)
+                container.append(contentsOf: encoded)
+            } else {
+                le32(1); le32(4)
+                le32(12 + pixels.count); le32(0)
+                container.append(contentsOf: [UInt8]("dmp2".utf8))
+                container.append(1); container.append(1); container.append(0x0a); container.append(4)
+                container.append(UInt8(width & 0xff)); container.append(UInt8((width >> 8) & 0xff))
+                container.append(UInt8(rows & 0xff)); container.append(UInt8((rows >> 8) & 0xff))
+                container.append(contentsOf: pixels)
+            }
+            return container
+        }
+
+        let body: [UInt8]
+        let compressionID: Int
+        var declaredLength: Int? = nil
+        if isFlattened || isShelf {
+            // Flattened: cid 4, chunk payload is bare LZFSE of the raw rows.
+            // Shelf: cid 11, chunk payload is a Deepmap2 container per chunk.
+            let chunkRows = templateChunkRows() ?? [height]
+            var container: [UInt8] = []
             var row = 0
-            for chunk in 0..<chunkCount {
-                let rows = chunk == chunkCount - 1 ? height - row : baseRows
+            for rows in chunkRows {
                 let slice = raw.subdata(in: (row * width * 4)..<((row + rows) * width * 4))
-                guard let encoded = lzfse(slice) else { return nil }
+                let chunk: [UInt8]?
+                if isFlattened {
+                    chunk = lzfse(slice)
+                } else {
+                    chunk = deepmap(slice, rows)
+                }
+                guard let chunk else { return nil }
+                container.append(contentsOf: [UInt8]("KCBC".utf8))
+                func appendLE32(_ value: Int) {
+                    container.append(UInt8(value & 0xff)); container.append(UInt8((value >> 8) & 0xff))
+                    container.append(UInt8((value >> 16) & 0xff)); container.append(UInt8((value >> 24) & 0xff))
+                }
                 appendLE32(0); appendLE32(0)          // u64 zero, as actool writes
                 appendLE32(rows)
-                appendLE32(encoded.count)
-                container.append(contentsOf: encoded)
+                appendLE32(chunk.count)
+                container.append(contentsOf: chunk)
                 row += rows
             }
             body = container
-            compressionID = 4
-            declaredLength = chunkCount
-        } else if let encoded = lzfse(raw) {
-            // Deepmap2 lossless: outer container, dmp2 header, one segment.
-            var container: [UInt8] = []
-            func le32(_ value: Int) {
-                container.append(UInt8(value & 0xff)); container.append(UInt8((value >> 8) & 0xff))
-                container.append(UInt8((value >> 16) & 0xff)); container.append(UInt8((value >> 24) & 0xff))
-            }
-            le32(1)                       // container version
-            le32(4)                       // outer encoding, as actool writes
-            let outerLength = 12 + 4 + encoded.count   // dmp2 header + descriptor + segment
-            le32(outerLength); le32(0)    // u64 length
-            container.append(contentsOf: [UInt8]("dmp2".utf8))
-            container.append(3)           // method: lossless
-            container.append(1)           // blob version
-            container.append(0x0a)        // as actool writes
-            container.append(4)           // pixel format: BGRA
-            container.append(UInt8(width & 0xff)); container.append(UInt8((width >> 8) & 0xff))
-            container.append(UInt8(height & 0xff)); container.append(UInt8((height >> 8) & 0xff))
-            le32(encoded.count)           // first (only) segment length
-            container.append(contentsOf: encoded)
+            compressionID = isFlattened ? 4 : 11
+            declaredLength = chunkRows.count
+        } else if let container = deepmap(raw, height) {
             body = container
             compressionID = 11
         } else {
-            // Deepmap2 raw: header, then the pixels themselves.
-            var container: [UInt8] = []
-            func le32(_ value: Int) {
-                container.append(UInt8(value & 0xff)); container.append(UInt8((value >> 8) & 0xff))
-                container.append(UInt8((value >> 16) & 0xff)); container.append(UInt8((value >> 24) & 0xff))
-            }
-            le32(1); le32(4)
-            le32(12 + raw.count); le32(0)
-            container.append(contentsOf: [UInt8]("dmp2".utf8))
-            container.append(1)           // method: raw
-            container.append(1)
-            container.append(0x0a)
-            container.append(4)
-            container.append(UInt8(width & 0xff)); container.append(UInt8((width >> 8) & 0xff))
-            container.append(UInt8(height & 0xff)); container.append(UInt8((height >> 8) & 0xff))
-            container.append(contentsOf: raw)
-            body = container
-            compressionID = 11
+            return nil
         }
 
         var payload: [UInt8] = [UInt8]("MLEC".utf8)
