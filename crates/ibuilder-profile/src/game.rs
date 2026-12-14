@@ -22,6 +22,8 @@ pub struct Game {
     pub dir: PathBuf,
     pub id: String,
     rows: Vec<(String, Vec<String>)>,
+    /// The survey comment says main sets a heap (UE/native), not Unity-style alias mapping.
+    pub sets_heap: bool,
 }
 
 impl Game {
@@ -50,7 +52,7 @@ impl Game {
                 c[1..].iter().map(|v| py_strip(v).to_string()).collect(),
             ));
         }
-        Game { dir, id, rows }
+        Game { dir, id, rows, sets_heap: text.contains("sets a heap") && !text.contains("never sets a heap") }
     }
 
     fn values(&self, key: &str) -> Vec<&Vec<String>> {
@@ -700,6 +702,7 @@ pub fn render_profile(g: &Game) -> Result<Rendered> {
     for (bid, d) in display_versions(&dv) {
         l.push(format!("display_version\t{bid}\t{d}"));
     }
+    if g.sets_heap { l.push("sets_heap\t1".into()); }
     Ok(Rendered {
         text: l.join("\n") + "\n",
         warnings,

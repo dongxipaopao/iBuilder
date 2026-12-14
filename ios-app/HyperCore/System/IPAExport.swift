@@ -590,6 +590,24 @@ final class IPAExport: ObservableObject {
             image = decoded
             break
         }
+        // Smooth stepwise upscale: a Switch icon is 256px; drawing it straight
+        // into a 1920/2320px Top Shelf rendition renders as mosaic blocks on
+        // the TV. Doubling in steps with high interpolation (each step <=2x)
+        // gives a smooth banner instead of nearest-looking pixels.
+        if let src = image, src.width < 1920 {
+            var cur = src
+            while cur.width < 1920 {
+                let nw = min(cur.width * 2, 2560), nh = max(1, cur.height * nw / max(cur.width, 1))
+                guard let ctx = CGContext(data: nil, width: nw, height: nh, bitsPerComponent: 8, bytesPerRow: nw * 4,
+                                          space: CGColorSpaceCreateDeviceRGB(),
+                                          bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { break }
+                ctx.interpolationQuality = .high
+                ctx.draw(cur, in: CGRect(x: 0, y: 0, width: nw, height: nh))
+                guard let next = ctx.makeImage() else { break }
+                cur = next
+            }
+            image = cur
+        }
         let dir = FileManager.default.temporaryDirectory
         func draw(into ctx: CGContext, width: Int, height: Int) {
             ctx.interpolationQuality = .high
