@@ -184,38 +184,38 @@ struct BootOverlay: View {
     var body: some View {
         Group {
             if progress.visible, !resuming {
-                VStack(spacing: 8) {
+                VStack(spacing: TVLayout.size(8, tv: 20)) {
                     if progress.failure == nil {
-                        ProgressView().progressViewStyle(.circular).tint(.white)
+                        ProgressView().progressViewStyle(.circular).tint(.white).scaleEffect(TVLayout.size(1, tv: 2.2))
                     } else {
-                        Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 26)).foregroundStyle(.yellow)
+                        Image(systemName: "exclamationmark.triangle.fill").font(.system(size: TVLayout.size(26, tv: 56))).foregroundStyle(.yellow)
                     }
-                    Text(progress.title).font(Theme.display(17, .bold)).foregroundStyle(.white)
+                    Text(progress.title).font(Theme.display(TVLayout.size(17, tv: 44), .bold)).foregroundStyle(.white)
                         .monospacedDigit()
                     if let stage = LaunchBreadcrumb.currentStage {
-                        Text(verbatim: "stage: \(stage)").font(.system(size: 12, design: .monospaced)).foregroundStyle(Color.white.opacity(0.7))
+                        Text(verbatim: "stage: \(stage)").font(.system(size: TVLayout.size(12, tv: 26), design: .monospaced)).foregroundStyle(Color.white.opacity(0.7))
                     }
-                    Text(progress.detail).font(Theme.body(13)).foregroundStyle(Color.white.opacity(0.85))
+                    Text(progress.detail).font(Theme.body(TVLayout.size(13, tv: 30))).foregroundStyle(Color.white.opacity(0.85))
                         .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
                     if let f = progress.pipelineFraction, let line = progress.pipelineLine {
                         ProgressView(value: f).progressViewStyle(.linear).tint(.white).padding(.horizontal, 8)
-                        Text(verbatim: line).font(Theme.body(13, .semibold)).monospacedDigit().foregroundStyle(Color.white.opacity(0.85))
+                        Text(verbatim: line).font(Theme.body(TVLayout.size(13, tv: 30), .semibold)).monospacedDigit().foregroundStyle(Color.white.opacity(0.85))
                     }
                     if progress.showsNote {
-                        Text(progress.note).font(Theme.body(13)).foregroundStyle(Color.white.opacity(0.85))
+                        Text(progress.note).font(Theme.body(TVLayout.size(13, tv: 28))).foregroundStyle(Color.white.opacity(0.85))
                             .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
                     }
                     if progress.failure != nil {
                         Button { dismiss() } label: {
-                            Text("Fermer").font(Theme.body(15, .semibold)).padding(.horizontal, 22).padding(.vertical, 8)
+                            Text("Fermer").font(Theme.body(TVLayout.size(15, tv: 30), .semibold)).padding(.horizontal, TVLayout.size(22, tv: 44)).padding(.vertical, TVLayout.size(8, tv: 16))
                         }
                         .buttonStyle(.borderedProminent).tint(.white).foregroundStyle(.black)
                         .accessibilityIdentifier("boot-overlay-leave")
                     }
                 }
-                .padding(16)
-                .frame(maxWidth: 380)
-                .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.black.opacity(0.72)))
+                .padding(TVLayout.size(16, tv: 44))
+                .frame(maxWidth: TVLayout.size(380, tv: 980))
+                .background(RoundedRectangle(cornerRadius: TVLayout.size(16, tv: 32), style: .continuous).fill(Color.black.opacity(0.72)))
                 .padding(24)
                 .transition(.opacity)
                 .accessibilityElement(children: .combine)
