@@ -373,8 +373,8 @@ struct Segmented: View {
                     .tvPlayerButtonStyle(cornerRadius: 14)
                 }
             }
-            .background(Theme.ground)
-            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .padding(TVLayout.size(0, tv: 8))
+            .background(RoundedRectangle(cornerRadius: TVLayout.size(10, tv: 18), style: .continuous).fill(Theme.ground))
         }
         .onAppear { (value, fromProfile) = read(); isImplied = value.isEmpty && implied?() == true }
     }
@@ -503,7 +503,7 @@ struct ProfilePicker: View {
     }
 
     var body: some View {
-        let cols = [GridItem(.flexible(), spacing: TVLayout.size(8, tv: 16)), GridItem(.flexible(), spacing: TVLayout.size(8, tv: 16))]
+        let cols = Array(repeating: GridItem(.flexible(), spacing: TVLayout.size(8, tv: 18)), count: DeviceCompat.isTV ? 4 : 2)
         let matchedCustom = activeCustomID
         VStack(alignment: .leading, spacing: 10) {
             HStack {
@@ -525,8 +525,8 @@ struct ProfilePicker: View {
                             Text(p.key == "quality_40" && !GameSettingsFile.supports40(id) ? "MetalFX qualité ; 40 images/s pour les seuls jeux qui le gèrent" : p.line)
                                 .font(Theme.body(TVLayout.size(11, tv: 19))).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
                         }
-                        .frame(maxWidth: .infinity, minHeight: TVLayout.size(52, tv: 112), alignment: .leading)
-                        .padding(.horizontal, 12).padding(.vertical, 8)
+                        .frame(maxWidth: .infinity, minHeight: TVLayout.size(52, tv: 150), alignment: .topLeading)
+                        .padding(.horizontal, TVLayout.size(12, tv: 20)).padding(.vertical, TVLayout.size(8, tv: 18))
                         .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(on ? gameAccent.opacity(0.14) : Theme.ground))
                         .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(on ? gameAccent.opacity(0.7) : Theme.line))
                     }
@@ -725,13 +725,13 @@ struct GameSettingsCard: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: TVLayout.size(10, tv: 20)) {
             SectionLabel(title: "Réglages de ce jeu")
             if id.isEmpty {
                 Text("Ce fichier n'a pas d'identifiant de titre : ses réglages ne peuvent pas être enregistrés.").font(Theme.body(12)).foregroundStyle(Theme.warn)
             } else {
                 GroupCard {
-                    VStack(alignment: .leading, spacing: 16) {
+                    VStack(alignment: .leading, spacing: TVLayout.size(16, tv: 30)) {
                         ProfilePicker(id: id, refresh: $refresh)
                         row("Images par seconde", caption: inGame(.fpsCap), key: "fps", fallback: "auto",
                             [("auto", "Du jeu"), ("30", "30")] + (GameSettingsFile.supports40(id) ? [("40", "40")] : []) + [("60", "60")])
@@ -753,18 +753,18 @@ struct GameSettingsCard: View {
                             key: "lan_play", fallback: "0",
                             [("0", "Non"), ("1", "Oui")])
                     }
-                    .padding(16)
+                    .padding(TVLayout.size(16, tv: 34))
                     Hairline()
                     Button { withAnimation(.easeInOut(duration: 0.2)) { advancedOpen.toggle() } } label: {
                         HStack(spacing: 12) {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("Avancé").font(Theme.display(TVLayout.size(16, tv: 24), .medium)).foregroundStyle(Theme.text)
-                                Text("Qualité 3D, shaders, mémoire et cadence").font(Theme.body(12)).foregroundStyle(Theme.muted)
+                                Text("Qualité 3D, shaders, mémoire et cadence").font(Theme.body(TVLayout.size(12, tv: 20))).foregroundStyle(Theme.muted)
                             }
                             Spacer(minLength: 8)
-                            Image(systemName: advancedOpen ? "chevron.up" : "chevron.down").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.dim)
+                            Image(systemName: advancedOpen ? "chevron.up" : "chevron.down").font(.system(size: TVLayout.size(12, tv: 22), weight: .semibold)).foregroundStyle(Theme.dim)
                         }
-                        .padding(.horizontal, 16).padding(.vertical, 13).contentShape(Rectangle())
+                        .padding(.horizontal, TVLayout.size(16, tv: 34)).padding(.vertical, TVLayout.size(13, tv: 26)).contentShape(Rectangle())
                     }
                     .tvPlayerButtonStyle()
                     .accessibilityIdentifier("game-settings-advanced")
@@ -777,12 +777,12 @@ struct GameSettingsCard: View {
                         HStack(spacing: 12) {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("Expérimental").font(Theme.display(TVLayout.size(16, tv: 24), .medium)).foregroundStyle(Theme.warn)
-                                Text("Profils Turbo/CoolBoost, FrameGen, Metal 4, format large").font(Theme.body(12)).foregroundStyle(Theme.muted)
+                                Text("Profils Turbo/CoolBoost, FrameGen, Metal 4, format large").font(Theme.body(TVLayout.size(12, tv: 20))).foregroundStyle(Theme.muted)
                             }
                             Spacer(minLength: 8)
-                            Image(systemName: experimentalOpen ? "chevron.up" : "chevron.down").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.dim)
+                            Image(systemName: experimentalOpen ? "chevron.up" : "chevron.down").font(.system(size: TVLayout.size(12, tv: 22), weight: .semibold)).foregroundStyle(Theme.dim)
                         }
-                        .padding(.horizontal, 16).padding(.vertical, 13).contentShape(Rectangle())
+                        .padding(.horizontal, TVLayout.size(16, tv: 34)).padding(.vertical, TVLayout.size(13, tv: 26)).contentShape(Rectangle())
                     }
                     .tvPlayerButtonStyle()
                     .accessibilityIdentifier("game-settings-experimental")
@@ -1042,7 +1042,7 @@ struct GameSettingsCard: View {
 
     private var experimentalSection: some View {
         let currentPreset = GameSettingsFile.value(id, "DM_PRESET") ?? GameSettingsFile.defaultPreset(for: id)
-        let cols = [GridItem(.flexible(), spacing: TVLayout.size(8, tv: 16)), GridItem(.flexible(), spacing: TVLayout.size(8, tv: 16))]
+        let cols = Array(repeating: GridItem(.flexible(), spacing: TVLayout.size(8, tv: 18)), count: DeviceCompat.isTV ? 4 : 2)
         return VStack(alignment: .leading, spacing: 16) {
             Label("Options expérimentales ou à gain non mesuré : peuvent provoquer des artefacts, ralentir le jeu ou augmenter la chauffe.",
                   systemImage: "exclamationmark.triangle.fill")

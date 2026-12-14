@@ -106,7 +106,7 @@ struct PlayerSettingsSheet: View {
         ScrollView {
             VStack(alignment: .leading, spacing: TVLayout.size(14, tv: 28)) {
                 HStack {
-                    Text("Réglages").font(Theme.display(TVLayout.size(24, tv: 42), .bold)).foregroundStyle(Theme.text)
+                    Text("Réglages").font(Theme.display(TVLayout.size(24, tv: 54), .bold)).foregroundStyle(Theme.text)
                     Spacer()
                     Button("Fermer") { dismiss() }.font(Theme.body(TVLayout.size(17, tv: 24), .semibold)).foregroundStyle(palette.bright).tvPlayerButtonStyle()
                 }
