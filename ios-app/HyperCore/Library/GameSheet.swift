@@ -1409,8 +1409,9 @@ private struct CapturePreviewSheet: View {
 
 // MARK: - Cover chooser
 
-/// « Choisir une couverture… »: the Photos picker (no permission prompt) or a file; 1600 × 1600, JPEG 0.92, centred
-/// square crop, written as `games/<id>/cover.jpg`.  `icon.jpg` (the package's own) is what the library shows,
+/// « Choisir une couverture… »: the Photos picker (no permission prompt) or a file; aspect preserved,
+/// longest side capped at 2560, JPEG 0.92, written as `games/<id>/cover.jpg` (a wide high-resolution
+/// image then renders as a full-frame clear Top Shelf on export).  `icon.jpg` (the package's own) is what the library shows,
 /// the library prefers `cover.jpg` over it, and a build never touches `cover.jpg`.
 struct CoverChooser: ViewModifier {
     @EnvironmentObject private var shelf: Shelf
@@ -1470,13 +1471,13 @@ struct CoverChooser: ViewModifier {
             shelf.notice = String(localized: "Couverture non changée : ce jeu n'a pas d'identifiant de titre ou l'image est illisible.")
             return
         }
-        let side: CGFloat = 1600
         let fmt = UIGraphicsImageRendererFormat(); fmt.scale = 1
-        let crop = min(img.size.width, img.size.height)
-        let out = UIGraphicsImageRenderer(size: CGSize(width: side, height: side), format: fmt).image { _ in
-            let scale = side / crop
-            let w = img.size.width * scale, h = img.size.height * scale
-            img.draw(in: CGRect(x: (side - w) / 2, y: (side - h) / 2, width: w, height: h))
+        let longest = max(img.size.width, img.size.height)
+        let scale = longest > 2560 ? 2560 / longest : 1
+        let size = CGSize(width: max(1, (img.size.width * scale).rounded()),
+                          height: max(1, (img.size.height * scale).rounded()))
+        let out = UIGraphicsImageRenderer(size: size, format: fmt).image { _ in
+            img.draw(in: CGRect(origin: .zero, size: size))
         }
         guard let jpeg = out.jpegData(compressionQuality: 0.92) else { return }
         let dir = Engine.gameDir(id)
