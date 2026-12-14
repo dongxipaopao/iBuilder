@@ -575,9 +575,12 @@ final class IPAExport: ObservableObject {
         // the disk fallback (`game.icon ?? diskIcon`) and the export shipped no TV icon at all,
         // so the TV home screen showed the white placeholder tile.
         let docs = Engine.documents
+        // The user-chosen cover first: it may be a high-resolution wide
+        // image, while `game.icon` can be the package's cached 256px icon
+        // and would shadow it (0.3.36 Top Shelf clarity).
         let candidates: [Data?] = [
-            game.icon,
             FileManager.default.contents(atPath: docs.appendingPathComponent("games/\(game.id)/cover.jpg").path),
+            game.icon,
             FileManager.default.contents(atPath: docs.appendingPathComponent("games/\(game.id)/icon.jpg").path),
             FileManager.default.contents(atPath: docs.appendingPathComponent("extract/icon.jpg").path),
         ]
@@ -603,11 +606,70 @@ final class IPAExport: ObservableObject {
             ctx.setFillColor(red: 0.07, green: 0.07, blue: 0.10, alpha: 1)
             ctx.fill(CGRect(x: 0, y: 0, width: width, height: height))
             if let image {
-                // fill the frame: the cover is cropped to the centre, never stretched
                 let w = CGFloat(image.width), h = CGFloat(image.height)
                 let tw = CGFloat(width), th = CGFloat(height)
-                let scale = max(tw / w, th / h)
-                ctx.draw(image, in: CGRect(x: (tw - w * scale) / 2, y: (th - h * scale) / 2, width: w * scale, height: h * scale))
+                if max(w, h) <= 512, tw >= 1200, tw > th * 1.8 {
+                    // Top Shelf banner from a small (256px) Switch icon:
+                    // stretching it full-frame is the mosaic. Instead a
+                    // designed banner -- blurred backdrop (the icon shrunk
+                    // to a thumbnail, then smoothed back up: no blocks),
+                    // a centred cover card near native size, and the title.
+                    if let tinyCtx = CGContext(data: nil, width: 24, height: 24, bitsPerComponent: 8,
+                                               bytesPerRow: 24 * 4, space: CGColorSpaceCreateDeviceRGB(),
+                                               bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) {
+                        tinyCtx.interpolationQuality = .high
+                        let ts = max(24 / w, 24 / h)
+                        tinyCtx.draw(image, in: CGRect(x: (24 - w * ts) / 2, y: (24 - h * ts) / 2,
+                                                       width: w * ts, height: h * ts))
+                        if let tiny = tinyCtx.makeImage() {
+                            let bs = max(tw / 24, th / 24)
+                            ctx.draw(tiny, in: CGRect(x: (tw - 24 * bs) / 2, y: (th - 24 * bs) / 2,
+                                                       width: 24 * bs, height: 24 * bs))
+                        }
+                    }
+                    ctx.setFillColor(red: 0, green: 0, blue: 0, alpha: 0.38)
+                    ctx.fill(CGRect(x: 0, y: 0, width: tw, height: th))
+                    // Cover card, left of centre, aspect preserved.
+                    let cardH = th * 0.76
+                    let cardW = min(cardH * w / h, tw * 0.34)
+                    let card = CGRect(x: tw * 0.09, y: (th - cardH) / 2, width: cardW, height: cardH)
+                    ctx.saveGState()
+                    ctx.setShadow(offset: CGSize(width: 0, height: -th * 0.02), blur: th * 0.05,
+                                  color: CGColor(red: 0, green: 0, blue: 0, alpha: 0.55))
+                    let path = CGPath(roundedRect: card, cornerWidth: th * 0.045, cornerHeight: th * 0.045, transform: nil)
+                    ctx.addPath(path)
+                    ctx.clip()
+                    let cs = max(cardW / w, cardH / h)
+                    ctx.draw(image, in: CGRect(x: card.midX - w * cs / 2, y: card.midY - h * cs / 2,
+                                               width: w * cs, height: h * cs))
+                    ctx.restoreGState()
+                    // Title right of the card, shrunk to fit one line.
+                    let textX = card.maxX + tw * 0.05
+                    let avail = tw - textX - tw * 0.06
+                    var fontSize = th * 0.17
+                    for _ in 0..<8 {
+                        let font = CTFontCreateWithName("HelveticaNeue-Bold" as CFString, fontSize, nil)
+                        let attrs: [CFString: Any] = [kCTFontAttributeName: font,
+                                                      kCTForegroundColorAttributeName: CGColor(red: 1, green: 1, blue: 1, alpha: 1)]
+                        guard let attr = CFAttributedStringCreate(nil, game.name as CFString, attrs as CFDictionary) else { break }
+                        let line = CTLineCreateWithAttributedString(attr)
+                        let bounds = CTLineGetBoundsWithOptions(line, [])
+                        if bounds.width <= avail || fontSize <= th * 0.05 {
+                            ctx.saveGState()
+                            ctx.setShadow(offset: CGSize(width: 0, height: -2), blur: 8,
+                                          color: CGColor(red: 0, green: 0, blue: 0, alpha: 0.6))
+                            ctx.textPosition = CGPoint(x: textX - bounds.minX, y: (th - bounds.height) / 2 - bounds.minY)
+                            CTLineDraw(line, ctx)
+                            ctx.restoreGState()
+                            break
+                        }
+                        fontSize *= max(0.5, avail / bounds.width)
+                    }
+                } else {
+                    // fill the frame: the cover is cropped to the centre, never stretched
+                    let scale = max(tw / w, th / h)
+                    ctx.draw(image, in: CGRect(x: (tw - w * scale) / 2, y: (th - h * scale) / 2, width: w * scale, height: h * scale))
+                }
             } else {
                 // No usable cover anywhere: a generated tile (initials on a colour), never blank.
                 let colours: [(CGFloat, CGFloat, CGFloat)] = [(0.42, 0.29, 0.85), (0.85, 0.20, 0.18), (0.18, 0.70, 0.63),
