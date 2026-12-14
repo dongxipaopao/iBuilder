@@ -200,7 +200,7 @@ struct CapsuleButton: View {
             .overlay(Capsule().strokeBorder(kind == .primary ? Color.clear : Color.white.opacity(0.12)))
             .opacity(enabled ? 1 : 0.45)
         }
-        .tvPlayerButtonStyle()
+        .tvPlayerButtonStyle(cornerRadius: 999)
         .disabled(!enabled)
     }
 
@@ -232,7 +232,7 @@ struct RoundIconButton: View {
                 .background(Circle().fill(filled ? Theme.accent : Theme.surface.opacity(0.75)))
                 .overlay(Circle().strokeBorder(Theme.edge))
         }
-        .tvPlayerButtonStyle()
+        .tvPlayerButtonStyle(cornerRadius: 999)
         .accessibilityLabel(label)
     }
 }

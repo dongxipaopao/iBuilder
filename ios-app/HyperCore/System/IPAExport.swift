@@ -425,6 +425,7 @@ final class IPAExport: ObservableObject {
                 return
             }
             let tmpImage = Self.exportsDir.appendingPathComponent(".export-romfs-\(game.id).img")
+            if targetTvOS { await Self.fetchTopShelfArt(for: game) }
             let icons = Self.writeIcons(for: game)
             defer {
                 try? FileManager.default.removeItem(at: tmpImage)
@@ -580,18 +581,25 @@ final class IPAExport: ObservableObject {
         // and would shadow it (0.3.36 Top Shelf clarity).
         let candidates: [Data?] = [
             FileManager.default.contents(atPath: docs.appendingPathComponent("games/\(game.id)/cover.jpg").path),
+            FileManager.default.contents(atPath: docs.appendingPathComponent("games/\(game.id)/topshelf.jpg").path),
             game.icon,
             FileManager.default.contents(atPath: docs.appendingPathComponent("games/\(game.id)/icon.jpg").path),
             FileManager.default.contents(atPath: docs.appendingPathComponent("extract/icon.jpg").path),
         ]
         var image: CGImage?
-        for data in candidates {
+        // Prefer the widest, highest-resolution candidate: a small square
+        // chosen cover must not shadow the auto-fetched HD wide art, and a
+        // user-chosen HD wide cover still wins over everything.
+        var bestScore = -1.0
+        for (index, data) in candidates.enumerated() {
             guard let data, !data.isEmpty,
                   let src = CGImageSourceCreateWithData(data as CFData, nil),
                   let decoded = CGImageSourceCreateImageAtIndex(src, 0, nil),
                   decoded.width > 0, decoded.height > 0, !Self.isBlank(decoded) else { continue }
-            image = decoded
-            break
+            let wide = Double(decoded.width) / Double(max(1, decoded.height))
+            var score = Double(decoded.width) * min(wide, 2.7)
+            if index == 0 && decoded.width >= 1024 && wide > 1.4 { score *= 4 }  // user HD wide cover first
+            if score > bestScore { bestScore = score; image = decoded }
         }
         // The original cover is drawn straight into each rendition (high
         // interpolation in draw). 0.3.34 first upscaled it stepwise
@@ -608,68 +616,12 @@ final class IPAExport: ObservableObject {
             if let image {
                 let w = CGFloat(image.width), h = CGFloat(image.height)
                 let tw = CGFloat(width), th = CGFloat(height)
-                if max(w, h) <= 512, tw >= 1200, tw > th * 1.8 {
-                    // Top Shelf banner from a small (256px) Switch icon:
-                    // stretching it full-frame is the mosaic. Instead a
-                    // designed banner -- blurred backdrop (the icon shrunk
-                    // to a thumbnail, then smoothed back up: no blocks),
-                    // a centred cover card near native size, and the title.
-                    if let tinyCtx = CGContext(data: nil, width: 24, height: 24, bitsPerComponent: 8,
-                                               bytesPerRow: 24 * 4, space: CGColorSpaceCreateDeviceRGB(),
-                                               bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) {
-                        tinyCtx.interpolationQuality = .high
-                        let ts = max(24 / w, 24 / h)
-                        tinyCtx.draw(image, in: CGRect(x: (24 - w * ts) / 2, y: (24 - h * ts) / 2,
-                                                       width: w * ts, height: h * ts))
-                        if let tiny = tinyCtx.makeImage() {
-                            let bs = max(tw / 24, th / 24)
-                            ctx.draw(tiny, in: CGRect(x: (tw - 24 * bs) / 2, y: (th - 24 * bs) / 2,
-                                                       width: 24 * bs, height: 24 * bs))
-                        }
-                    }
-                    ctx.setFillColor(red: 0, green: 0, blue: 0, alpha: 0.38)
-                    ctx.fill(CGRect(x: 0, y: 0, width: tw, height: th))
-                    // Cover card, left of centre, aspect preserved.
-                    let cardH = th * 0.76
-                    let cardW = min(cardH * w / h, tw * 0.34)
-                    let card = CGRect(x: tw * 0.09, y: (th - cardH) / 2, width: cardW, height: cardH)
-                    ctx.saveGState()
-                    ctx.setShadow(offset: CGSize(width: 0, height: -th * 0.02), blur: th * 0.05,
-                                  color: CGColor(red: 0, green: 0, blue: 0, alpha: 0.55))
-                    let path = CGPath(roundedRect: card, cornerWidth: th * 0.045, cornerHeight: th * 0.045, transform: nil)
-                    ctx.addPath(path)
-                    ctx.clip()
-                    let cs = max(cardW / w, cardH / h)
-                    ctx.draw(image, in: CGRect(x: card.midX - w * cs / 2, y: card.midY - h * cs / 2,
-                                               width: w * cs, height: h * cs))
-                    ctx.restoreGState()
-                    // Title right of the card, shrunk to fit one line.
-                    let textX = card.maxX + tw * 0.05
-                    let avail = tw - textX - tw * 0.06
-                    var fontSize = th * 0.17
-                    for _ in 0..<8 {
-                        let font = CTFontCreateWithName("HelveticaNeue-Bold" as CFString, fontSize, nil)
-                        let attrs: [CFString: Any] = [kCTFontAttributeName: font,
-                                                      kCTForegroundColorAttributeName: CGColor(red: 1, green: 1, blue: 1, alpha: 1)]
-                        guard let attr = CFAttributedStringCreate(nil, game.name as CFString, attrs as CFDictionary) else { break }
-                        let line = CTLineCreateWithAttributedString(attr)
-                        let bounds = CTLineGetBoundsWithOptions(line, [])
-                        if bounds.width <= avail || fontSize <= th * 0.05 {
-                            ctx.saveGState()
-                            ctx.setShadow(offset: CGSize(width: 0, height: -2), blur: 8,
-                                          color: CGColor(red: 0, green: 0, blue: 0, alpha: 0.6))
-                            ctx.textPosition = CGPoint(x: textX - bounds.minX, y: (th - bounds.height) / 2 - bounds.minY)
-                            CTLineDraw(line, ctx)
-                            ctx.restoreGState()
-                            break
-                        }
-                        fontSize *= max(0.5, avail / bounds.width)
-                    }
-                } else {
-                    // fill the frame: the cover is cropped to the centre, never stretched
-                    let scale = max(tw / w, th / h)
-                    ctx.draw(image, in: CGRect(x: (tw - w * scale) / 2, y: (th - h * scale) / 2, width: w * scale, height: h * scale))
-                }
+                // Full-frame always (0.3.39): the Top Shelf is the HD wide
+                // art edge to edge, like a native tvOS app -- no card, no
+                // blurred backdrop, no truncated title. Centre-cropped,
+                // never stretched.
+                let scale = max(tw / w, th / h)
+                ctx.draw(image, in: CGRect(x: (tw - w * scale) / 2, y: (th - h * scale) / 2, width: w * scale, height: h * scale))
             } else {
                 // No usable cover anywhere: a generated tile (initials on a colour), never blank.
                 let colours: [(CGFloat, CGFloat, CGFloat)] = [(0.42, 0.29, 0.85), (0.85, 0.20, 0.18), (0.18, 0.70, 0.63),
@@ -740,6 +692,58 @@ final class IPAExport: ObservableObject {
             topShelf: png(1920, 720, "TopShelf.png"),
             topShelfWide: png(2320, 720, "TopShelfWide.png"),
             assetsCar: assetsCar)
+    }
+    /// Auto HD wide art for the Top Shelf (0.3.39): the Switch icon is only
+    /// 256px, so a full-screen banner from it alone is soft. Before a tvOS
+    /// export, look the game up on Steam's public store search (no key) and
+    /// cache its library hero (1920px wide) as `games/<id>/topshelf.jpg`.
+    /// Best-effort with short timeouts: any failure keeps the local cover.
+    /// A user-chosen HD wide cover, or an already cached hero, skips this.
+    nonisolated private static func fetchTopShelfArt(for game: GameEntry) async {
+        let dir = Engine.documents.appendingPathComponent("games/\(game.id)")
+        func decoded(_ url: URL) -> CGImage? {
+            guard let data = FileManager.default.contents(atPath: url.path), !data.isEmpty,
+                  let src = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+            return CGImageSourceCreateImageAtIndex(src, 0, nil)
+        }
+        if let cover = decoded(dir.appendingPathComponent("cover.jpg")),
+           cover.width >= 1024, Double(cover.width) / Double(max(1, cover.height)) > 1.4 { return }
+        if let cached = decoded(dir.appendingPathComponent("topshelf.jpg")), cached.width >= 616 { return }
+        func norm(_ t: String) -> String {
+            t.lowercased().unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) }.map(String.init).joined()
+        }
+        let wanted = norm(game.name)
+        guard wanted.count >= 3,
+              let term = game.name.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
+              let searchURL = URL(string: "https://store.steampowered.com/api/storesearch/?term=\(term)&l=en&cc=US") else { return }
+        var req = URLRequest(url: searchURL, timeoutInterval: 8)
+        req.setValue("iBuilderNX TopShelf", forHTTPHeaderField: "User-Agent")
+        guard let (data, _) = try? await URLSession.shared.data(for: req),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let items = json["items"] as? [[String: Any]] else { return }
+        // Exact normalized name wins; otherwise a close containment match,
+        // shortest first so DLC ("... - Special Suits") never beats the game.
+        let ranked = items.compactMap { item -> (Int, Int)? in
+            guard let id = item["id"] as? Int, let name = item["name"] as? String else { return nil }
+            let n = norm(name)
+            if n == wanted { return (0, id) }
+            if n.hasPrefix(wanted) || wanted.hasPrefix(n), abs(n.count - wanted.count) <= 12 { return (1 + abs(n.count - wanted.count), id) }
+            return nil
+        }.sorted { $0.0 < $1.0 }
+        guard let appID = ranked.first?.1 else { return }
+        for asset in ["library_hero.jpg", "capsule_616x353.jpg", "header.jpg"] {
+            guard let url = URL(string: "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/\(appID)/\(asset)") else { continue }
+            var r = URLRequest(url: url, timeoutInterval: 10)
+            r.setValue("iBuilderNX TopShelf", forHTTPHeaderField: "User-Agent")
+            guard let (img, resp) = try? await URLSession.shared.data(for: r),
+                  (resp as? HTTPURLResponse)?.statusCode == 200, img.count > 10_000,
+                  let src = CGImageSourceCreateWithData(img as CFData, nil),
+                  let decoded = CGImageSourceCreateImageAtIndex(src, 0, nil),
+                  decoded.width >= 616, !Self.isBlank(decoded) else { continue }
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            try? img.write(to: dir.appendingPathComponent("topshelf.jpg"), options: .atomic)
+            return
+        }
     }
 
     /// True when every sampled pixel is (near-)white, transparent or black: a placeholder, not a cover.

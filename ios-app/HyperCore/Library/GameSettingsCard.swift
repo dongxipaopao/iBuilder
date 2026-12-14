@@ -367,9 +367,10 @@ struct Segmented: View {
                             .foregroundStyle(active == opt.0 ? gameOnAccent : Color.white.opacity(0.75))
                             .padding(.horizontal, 2)
                             .frame(maxWidth: .infinity).frame(height: TVLayout.size(36, tv: 72))
-                            .background(active == opt.0 ? gameAccent : Color.clear)
+                            .background(RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                .fill(active == opt.0 ? gameAccent : Color.white.opacity(0.06)))
                     }
-                    .tvPlayerButtonStyle()
+                    .tvPlayerButtonStyle(cornerRadius: 14)
                 }
             }
             .background(Theme.ground)
@@ -526,10 +527,10 @@ struct ProfilePicker: View {
                         }
                         .frame(maxWidth: .infinity, minHeight: TVLayout.size(52, tv: 112), alignment: .leading)
                         .padding(.horizontal, 12).padding(.vertical, 8)
-                        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(on ? gameAccent.opacity(0.14) : Theme.ground))
-                        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(on ? gameAccent.opacity(0.7) : Theme.line))
+                        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(on ? gameAccent.opacity(0.14) : Theme.ground))
+                        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(on ? gameAccent.opacity(0.7) : Theme.line))
                     }
-                    .tvPlayerButtonStyle()
+                    .tvPlayerButtonStyle(cornerRadius: 16)
                     .accessibilityIdentifier("profile-\(p.key)")
                 }
             }
@@ -616,8 +617,8 @@ struct ProfilePicker: View {
         }
         .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
         .padding(.horizontal, 10).padding(.vertical, 8)
-        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(on ? gameAccent.opacity(0.14) : Theme.ground))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(on ? gameAccent.opacity(0.7) : Theme.line))
+        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(on ? gameAccent.opacity(0.14) : Theme.ground))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(on ? gameAccent.opacity(0.7) : Theme.line))
         .contentShape(Rectangle())
         .onTapGesture {
             _ = GameSettingsFile.applyCustomProfile(cp, to: id)
@@ -1071,7 +1072,7 @@ struct GameSettingsCard: View {
                         .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(on ? Theme.warn.opacity(0.14) : Theme.ground))
                         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(on ? Theme.warn.opacity(0.7) : Theme.line))
                     }
-                    .tvPlayerButtonStyle()
+                    .tvPlayerButtonStyle(cornerRadius: 16)
                     .accessibilityIdentifier("profile-\(p.key)")
                 }
             }

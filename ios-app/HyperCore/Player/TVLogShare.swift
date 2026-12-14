@@ -333,11 +333,9 @@ struct TVLogShareView: View {
 private struct TVLogShareButtonChrome: ViewModifier {
     @Environment(\.isFocused) private var isFocused
     func body(content: Content) -> some View {
+        _ = isFocused
         content
-            .background(RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(isFocused ? Theme.accent : Theme.raised))
-            .foregroundStyle(isFocused ? Theme.onAccent : Theme.text)
-            .scaleEffect(isFocused ? 1.05 : 1)
-            .animation(.easeOut(duration: 0.12), value: isFocused)
+            .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Theme.raised))
+            .foregroundStyle(Theme.text)
     }
 }

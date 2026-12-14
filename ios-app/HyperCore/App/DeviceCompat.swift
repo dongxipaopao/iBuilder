@@ -242,20 +242,30 @@ enum TVLayout {
 /// Focus-visible button style for the TV player: no system plate, a white ring and a slight
 /// enlargement on the focused control, so the remote's position is always obvious.
 struct TVPlayerButtonStyle: ButtonStyle {
+    /// The label's own corner radius, so the focus ring hugs its shape
+    /// exactly (capsule buttons pass a large radius, tiles their card radius).
+    var cornerRadius: CGFloat = 18
     func makeBody(configuration: Configuration) -> some View {
-        TVPlayerButtonBody(configuration: configuration)
+        TVPlayerButtonBody(configuration: configuration, cornerRadius: cornerRadius)
     }
     private struct TVPlayerButtonBody: View {
         let configuration: ButtonStyleConfiguration
+        let cornerRadius: CGFloat
         @Environment(\.isFocused) private var isFocused
         var body: some View {
+            // One focus language everywhere on TV: a single 5pt white ring
+            // matching the control's shape, a soft lift and a light wash.
+            // No accent fill flip, no second frame -- the ring alone, always
+            // the same, is what the eye tracks across screens.
             configuration.label
                 .opacity(configuration.isPressed ? 0.85 : 1)
-                .scaleEffect(isFocused ? 1.03 : 1)
-                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .strokeBorder(Color.white, lineWidth: isFocused ? 4 : 0))
+                .overlay(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .fill(Color.white.opacity(isFocused ? 0.10 : 0)))
+                .overlay(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .strokeBorder(Color.white, lineWidth: isFocused ? 5 : 0))
+                .scaleEffect(isFocused ? 1.04 : 1)
                 .zIndex(isFocused ? 1 : 0)
-                .shadow(color: isFocused ? .black.opacity(0.5) : .clear, radius: 16, y: 8)
+                .shadow(color: isFocused ? .black.opacity(0.55) : .clear, radius: 18, y: 8)
                 .animation(.easeInOut(duration: 0.15), value: isFocused)
         }
     }
@@ -263,9 +273,9 @@ struct TVPlayerButtonStyle: ButtonStyle {
 
 extension View {
     /// `.plain` on iOS exactly as before; the focus-ring style on tvOS.
-    @ViewBuilder func tvPlayerButtonStyle() -> some View {
+    @ViewBuilder func tvPlayerButtonStyle(cornerRadius: CGFloat = 18) -> some View {
         if DeviceCompat.isTV {
-            self.buttonStyle(TVPlayerButtonStyle()).focusEffectDisabled(true)
+            self.buttonStyle(TVPlayerButtonStyle(cornerRadius: cornerRadius)).focusEffectDisabled(true)
         } else {
             self.buttonStyle(.plain)
         }

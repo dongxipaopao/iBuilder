@@ -255,7 +255,7 @@ struct PlayerHome: View {
                                     )
                                     .shadow(color: (shaderPack.ready && gameFilesReady) ? palette.glow.opacity(0.6) : .clear, radius: 16, y: 6)
                             }
-                            .tvPlayerButtonStyle()
+                            .tvPlayerButtonStyle(cornerRadius: 999)
                             .disabled(!canPlay)
                             .focused($playFocused)
                             .accessibilityIdentifier("primary-action")
@@ -287,7 +287,7 @@ struct PlayerHome: View {
                                 .background(Capsule().fill(.ultraThinMaterial))
                                 .overlay(Capsule().strokeBorder(Theme.line))
                             }
-                            .tvPlayerButtonStyle()
+                            .tvPlayerButtonStyle(cornerRadius: 999)
                             .accessibilityIdentifier("player-guide")
                         }
 
@@ -303,7 +303,7 @@ struct PlayerHome: View {
                             .background(Capsule().fill(.ultraThinMaterial))
                             .overlay(Capsule().strokeBorder(Theme.line))
                         }
-                        .tvPlayerButtonStyle()
+                        .tvPlayerButtonStyle(cornerRadius: 999)
                         .accessibilityIdentifier("player-logs")
 
                         if let logsMessage {
