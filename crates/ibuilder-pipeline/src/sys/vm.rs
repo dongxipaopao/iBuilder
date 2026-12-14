@@ -431,7 +431,7 @@ pub const STACK_FLOOR: u64 = 0x800_0000;
 /// would not grow (the old shrink order is then at least as good). Everwarder on a TV: reserve 5 GiB / alias 1.25 GiB / stack 256 MB, a 6 GiB
 /// hole and a 0x82918000 framework span give a 3.875 GiB block with a 2.5 GiB alias region and a 1 GiB heap region.
 pub fn rebalance(reserve: u64, alias: u64, stack: u64, hole: u64, framework_span: u64) -> Option<(u64, u64, u64)> {
-    rebalance_learned(reserve, alias, stack, hole, framework_span, None, false)
+    rebalance_learned(reserve, alias, stack, hole, framework_span, None, 0)
 }
 
 /// [`rebalance`] with what the last boot proved the game needs. The two ways a game uses the block fight over the same 3.875 GiB:
@@ -447,7 +447,7 @@ pub fn rebalance_learned(
     hole: u64,
     framework_span: u64,
     heap_need: Option<u64>,
-    alias_abort: bool,
+    alias_abort: u8,
 ) -> Option<(u64, u64, u64)> {
     if reserve == 0 || alias == 0 || alias >= reserve || stack >= reserve {
         return None;
@@ -475,7 +475,21 @@ pub fn rebalance_learned(
         }
         return None;
     }
-    if alias_abort && alias > 0x1000_0000 {
+    if alias_abort >= 2 && alias > 0x1000_0000 {
+        // MotoGP23 again (TV 2026-12-14, 0.3.35): the heap-priority partition
+        // (alias 1.25 GiB / heap 2.25 GiB) got further -- music started -- then
+        // crashed while loading. Both extremes have now failed: the game maps
+        // more alias than the profile sized and sets a heap bigger than the
+        // alias-priority floor. Split what is left evenly (1.75 / 1.75 GiB
+        // here) and stay there (stage 3: the balanced layout itself aborted,
+        // there is no fourth partition to learn, do not oscillate back).
+        let avail = fit.checked_sub(FRONT + stack)?;
+        let alias_new = (avail / 2) & !(STACK_FLOOR - 1);
+        if alias_new > alias && avail - alias_new > HEAP_FLOOR {
+            return Some((fit, alias_new, stack));
+        }
+    }
+    if alias_abort == 1 && alias > 0x1000_0000 {
         // MotoGP23 (UE, TV 2026-12-14): alias-priority 2.50 GiB / heap 1.00 GiB mapped 2.00 GiB of
         // alias then the game aborted while loading, footprint ~1 GiB (not jetsam). The profile
         // sized alias 1.25 GiB / heap 3.25 GiB; the block cannot hold both, so after a proven
@@ -520,17 +534,40 @@ pub fn learned_heap_need(guest_log: &Path) -> Option<u64> {
     u64::from_str_radix(&hex, 16).ok()
 }
 
-/// The previous boot aborted after mapping most of a rebalanced alias region (MotoGP23):
-/// `FATAL game aborted` with an alias high-water at or past 1.5 GiB in the guest log tail.
-pub fn learned_alias_abort(guest_log: &Path) -> bool {
-    let Ok(bytes) = std::fs::read(guest_log) else { return false };
+/// Which partition the previous boot proved wrong, from the guest log tail:
+/// 1 = aborted under the alias-priority layout (alias region grown past the
+/// profile's, high-water at or past 1.5 GiB), 2 = crashed under the
+/// heap-priority layout (profile alias kept), 3 = crashed under the balanced
+/// layout (alias ~= heap). 0 = no proven crash. The layout is read back from
+/// the boot's own `as-rebalance` line; without it, a high alias high-water
+/// still proves stage 1. (MotoGP23 oscillated before this: the heap-priority
+/// crash maps under 1.5 GiB of alias, so the old boolean read it as "no
+/// abort" and the next boot reverted to alias-priority.)
+pub fn learned_abort_stage(guest_log: &Path, profile_alias: u64) -> u8 {
+    let Ok(bytes) = std::fs::read(guest_log) else { return 0 };
     let tail = &bytes[bytes.len().saturating_sub(2 << 20)..];
     let text = String::from_utf8_lossy(tail);
-    if !text.contains("FATAL game aborted") { return false; }
-    text.match_indices("alias region mapped up to +").any(|(at, m)| {
+    if !text.contains("FATAL game aborted") && !text.contains("CRASH sig=") {
+        return 0;
+    }
+    let gb = |line: &str, key: &str| -> Option<f64> {
+        let at = line.find(key)? + key.len();
+        line[at..].split_whitespace().next()?.parse().ok()
+    };
+    if let Some(line) = text.lines().rev().find(|l| l.contains("as-rebalance:")) {
+        if let (Some(a), Some(h)) = (gb(line, "alias "), gb(line, "heap ")) {
+            let profile_gb = profile_alias as f64 / 1_073_741_824.0;
+            if (a - h).abs() <= 0.13 && a > profile_gb + 0.1 {
+                return 3;
+            }
+            return if a > profile_gb + 0.1 { 1 } else { 2 };
+        }
+    }
+    let high = text.match_indices("alias region mapped up to +").any(|(at, m)| {
         text[at + m.len()..].split_whitespace().next()
-            .and_then(|v| v.parse::<f64>().ok()).is_some_and(|gb| gb >= 1.5)
-    })
+            .and_then(|v| v.parse::<f64>().ok()).is_some_and(|v| v >= 1.5)
+    });
+    if high { 1 } else { 0 }
 }
 
 /// The address-space span a Mach-O image will occupy when dyld maps it: the highest segment end less the lowest segment start (the framework's
@@ -606,7 +643,7 @@ pub fn rebalance_profile(profile: &Path, framework: &Path, guest_log: Option<&Pa
     // layout (learned_alias_abort) or whose profile itself floored the alias region for a
     // large heap (rebalance_learned's alias-floor branch). A survey "sets a heap" alone is
     // not enough (0.3.34 regression: small games flash-crashed while loading).
-    let alias_abort = guest_log.is_some_and(learned_alias_abort);
+    let alias_abort = guest_log.map_or(0, |log| learned_abort_stage(log, alias));
     let Some((fit, alias_new, stack_new)) = rebalance_learned(reserve, alias, stack, hole, span, heap_need, alias_abort) else {
         return false;
     };
@@ -652,7 +689,7 @@ pub fn rebalance_profile(profile: &Path, framework: &Path, guest_log: Option<&Pa
     say(&format!(
         "[gameapp] as-rebalance: the profile's {:.2} GB block cannot fit beside the framework's {:.2} GB span in this process's {:.2} GB hole (in either order), {}: block {:.2} GB, alias {:.2} GB instead of {:.2} GB, heap {:.2} GB, stack {:.2} GB",
         g(reserve), g(span), g(hole),
-        if heap_need.is_some_and(|n| n > HEAP_FLOOR) { "the last boot proved the game sets a heap that size, so the alias region gives way" } else if alias_abort && alias > 0x1000_0000 { "the last boot aborted under the alias-priority layout, so the profile alias stands and the heap takes the rest" } else if alias <= 0x1000_0000 { "the profile already floored the alias region and sized the heap, so the heap keeps the rest" } else { "so the heap region gives way" },
+        if heap_need.is_some_and(|n| n > HEAP_FLOOR) { "the last boot proved the game sets a heap that size, so the alias region gives way" } else if alias_abort >= 2 && alias > 0x1000_0000 { "both extreme layouts crashed, so alias and heap split the block evenly" } else if alias_abort == 1 && alias > 0x1000_0000 { "the last boot aborted under the alias-priority layout, so the profile alias stands and the heap takes the rest" } else if alias <= 0x1000_0000 { "the profile already floored the alias region and sized the heap, so the heap keeps the rest" } else { "so the heap region gives way" },
         g(fit), g(alias_new), g(alias), g(heap_new), g(stack_new)
     ));
     true
@@ -817,31 +854,37 @@ mod tests {
         // alias-priority rebalance left a 1 GiB heap region and the game died at nninitStartup: SetHeapSize OOM req 0xc9400000.
         // Learned, the heap region keeps 3.25 GiB and the alias region takes the 256 MB that is left.
         assert_eq!(
-            rebalance_learned(0x1_3000_0000, 0x4000_0000, 0x1000_0000, 0x1_8000_0000, 0x8291_8000, Some(0xc940_0000), false),
+            rebalance_learned(0x1_3000_0000, 0x4000_0000, 0x1000_0000, 0x1_8000_0000, 0x8291_8000, Some(0xc940_0000), 0),
             Some((0xf800_0000, 0x1000_0000, 0x800_0000))
         );
         // no proven heap: the Everwarder alias-priority layout stands
         assert_eq!(
-            rebalance_learned(0x1_4000_0000, 0x5000_0000, 0x1000_0000, 0x1_8000_0000, 0x8291_8000, None, false),
+            rebalance_learned(0x1_4000_0000, 0x5000_0000, 0x1000_0000, 0x1_8000_0000, 0x8291_8000, None, 0),
             Some((0xf800_0000, 0xa000_0000, 0x800_0000))
         );
         // Snowboarding the Next Phase (Apple TV 2026-12-13): profile reserve 4 GiB / alias 256 MB (already at the floor) /
         // heap 3.25 GiB. No learned heap yet on the first boot: the alias region stays floored and the heap keeps 3.25 GiB,
         // instead of the alias-priority layout (alias 2.5 GiB / heap 1 GiB) that crashed that first boot.
         assert_eq!(
-            rebalance_learned(0x1_0000_0000, 0x1000_0000, 0x1000_0000, 0x1_8000_0000, 0x8291_8000, None, false),
+            rebalance_learned(0x1_0000_0000, 0x1000_0000, 0x1000_0000, 0x1_8000_0000, 0x8291_8000, None, 0),
             Some((0xf800_0000, 0x1000_0000, 0x800_0000))
         );
         // MotoGP23 (UE, TV 2026-12-14): profile alias 1.25 GiB / heap 3.25 GiB; alias-priority
         // (2.5/1.0) aborted loading after mapping 2.0 GiB of alias. Learned abort: profile alias
         // stands, heap takes the rest (2.25 GiB).
         assert_eq!(
-            rebalance_learned(0x1_4000_0000, 0x5000_0000, 0x1000_0000, 0x1_8000_0000, 0x8291_8000, None, true),
+            rebalance_learned(0x1_4000_0000, 0x5000_0000, 0x1000_0000, 0x1_8000_0000, 0x8291_8000, None, 1),
             Some((0xf800_0000, 0x5000_0000, 0x800_0000))
+        );
+        // MotoGP23 stage 2 (0.3.35): heap-priority (1.25/2.25) crashed after
+        // the music started; both extremes failed, split evenly (1.75/1.75).
+        assert_eq!(
+            rebalance_learned(0x1_4000_0000, 0x5000_0000, 0x1000_0000, 0x1_8000_0000, 0x8291_8000, None, 2),
+            Some((0xf800_0000, 0x7000_0000, 0x800_0000))
         );
         // a proven heap at or below the floor changes nothing
         assert_eq!(
-            rebalance_learned(0x1_4000_0000, 0x5000_0000, 0x1000_0000, 0x1_8000_0000, 0x8291_8000, Some(0x2000_0000), false),
+            rebalance_learned(0x1_4000_0000, 0x5000_0000, 0x1000_0000, 0x1_8000_0000, 0x8291_8000, Some(0x2000_0000), 0),
             Some((0xf800_0000, 0xa000_0000, 0x800_0000))
         );
     }
