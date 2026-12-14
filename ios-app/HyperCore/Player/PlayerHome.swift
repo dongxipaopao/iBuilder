@@ -161,7 +161,6 @@ struct PlayerHome: View {
     /// zip saved on the TV cannot be read back, so the phone scans and downloads it instead.
     @State private var showTVLogShare = false
     @State private var showTVLateImport = false
-    @State private var showTVLateImport = false
     @State private var didAutoPresentTVImport = false
     @State private var playAfterTVImport = false
     @State private var playBlocked: String?

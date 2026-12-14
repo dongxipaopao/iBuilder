@@ -583,7 +583,6 @@ private struct TVImportButtonChrome: ViewModifier {
     func body(content: Content) -> some View {
         // Focus is the unified white ring (tvPlayerButtonStyle); the fill
         // stays put so every screen reads the same.
-        _ = isFocused
         content
             .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(fill))
             .foregroundStyle(foreground)
