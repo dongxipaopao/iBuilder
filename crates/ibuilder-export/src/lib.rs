@@ -731,6 +731,55 @@ fn filtered_entitlements(raw: Option<Vec<u8>>, mask: Option<u32>) -> Vec<u8> {
     out.to_xml()
 }
 
+/// The tvOS export audit (packaging audit, after Provenance's): the entries a tvOS player must
+/// carry to show its icon and Top Shelf on the home screen and to load its game -- `Assets.car`
+/// (the layered icon / Top Shelf catalog, which covers the three loose images) or the loose
+/// `GameIconTV.png` / `TopShelf.png` / `TopShelfWide.png`, the game framework's executable and
+/// the player's own `Info.plist` (a framework's plist does not count). Purely by entry name:
+/// it never fails and never changes the export, it only names what is missing.
+fn missing_tvos_entries(names: &[String]) -> Vec<&'static str> {
+    let has_file = |file: &str| {
+        names
+            .iter()
+            .any(|n| n == file || n.ends_with(&format!("/{file}")))
+    };
+    let mut missing = Vec::new();
+    // Assets.car carries the layered icon and both Top Shelf images: it covers all three.
+    if !has_file("Assets.car") {
+        for file in ["GameIconTV.png", "TopShelf.png", "TopShelfWide.png"] {
+            if !has_file(file) {
+                missing.push(file);
+            }
+        }
+    }
+    if !names
+        .iter()
+        .any(|n| n.ends_with("Frameworks/DmGameProbe.framework/DmGameProbe"))
+    {
+        missing.push("Frameworks/DmGameProbe.framework/DmGameProbe");
+    }
+    if !names
+        .iter()
+        .any(|n| n == "Info.plist" || (n.ends_with("/Info.plist") && !n.contains(".framework/")))
+    {
+        missing.push("Info.plist");
+    }
+    missing
+}
+
+/// The audit as warnings, in the export's voice: one French warning per missing entry, never an
+/// error -- the export goes on exactly as before, the person is only told what the TV will miss.
+fn audit_tvos_export(names: &[String]) -> Vec<String> {
+    missing_tvos_entries(names)
+        .into_iter()
+        .map(|file| {
+            format!(
+                "audit tvOS : {file} est absent de l'IPA exportée ; l'export continue, mais l'écran d'accueil de la TV peut ne pas montrer l'icône ou le Top Shelf du jeu"
+            )
+        })
+        .collect()
+}
+
 pub fn plan(req: &Request<'_>) -> Result<Plan> {
     let docs = req.documents;
     let tid = req.title_id;
@@ -1335,6 +1384,19 @@ pub fn plan(req: &Request<'_>) -> Result<Plan> {
         add_bytes(&mut entries, format!("{prefix}{n}"), b.clone());
     }
 
+    // -- the tvOS export audit (tvOS only): warn about a missing icon / Top Shelf / framework /
+    // Info.plist, and say so in the manifest. It never refuses or changes the export. The
+    // player's Info.plist is appended after the manifest below, so its planned name is audited
+    // here too, or every export would warn about it.
+    let audit_missing: Vec<&'static str> = if req.target_tvos {
+        let mut names: Vec<String> = entries.iter().map(|e| e.name.clone()).collect();
+        names.push(format!("{prefix}Info.plist"));
+        warnings.extend(audit_tvos_export(&names));
+        missing_tvos_entries(&names)
+    } else {
+        Vec::new()
+    };
+
     // -- the manifest
     let mut manifest = String::new();
     let mut kv = |k: &str, v: &str| manifest.push_str(&format!("{k}\t{v}\n"));
@@ -1343,6 +1405,13 @@ pub fn plan(req: &Request<'_>) -> Result<Plan> {
     kv("name", req.game_name);
     kv("bundle_id", &bundle_id);
     kv("platform", if req.target_tvos { "tvos" } else { "ios" });
+    if req.target_tvos {
+        if audit_missing.is_empty() {
+            kv("audit_tvos", "ok");
+        } else {
+            kv("audit_tvos", &format!("warn:{}", audit_missing.join(",")));
+        }
+    }
     kv("exported", &iso_now());
     kv("app_build", &text_kv(&stamp, "app_build"));
     kv("framework_id", &text_kv(&stamp, "framework_id"));
@@ -2295,5 +2364,56 @@ mod tests {
             Some("Top Shelf Image Wide")
         );
         assert!(out.get("TVTopShelfImageWide").is_none());
+    }
+
+    #[test]
+    fn audit_tvos_export_complete_entries_warn_about_nothing() {
+        // Loose images, framework and the player's Info.plist: nothing missing.
+        let names: Vec<String> = [
+            "Payload/Game.app/GameIconTV.png",
+            "Payload/Game.app/TopShelf.png",
+            "Payload/Game.app/TopShelfWide.png",
+            "Payload/Game.app/Frameworks/DmGameProbe.framework/DmGameProbe",
+            "Payload/Game.app/Info.plist",
+        ]
+        .iter()
+        .map(|n| n.to_string())
+        .collect();
+        assert!(audit_tvos_export(&names).is_empty());
+        assert!(missing_tvos_entries(&names).is_empty());
+        // Assets.car covers the icon and both Top Shelf images on its own.
+        let catalog: Vec<String> = [
+            "Payload/Game.app/Assets.car",
+            "Payload/Game.app/Frameworks/DmGameProbe.framework/DmGameProbe",
+            "Payload/Game.app/Info.plist",
+        ]
+        .iter()
+        .map(|n| n.to_string())
+        .collect();
+        assert!(audit_tvos_export(&catalog).is_empty());
+    }
+
+    #[test]
+    fn audit_tvos_export_warns_about_a_missing_top_shelf_wide() {
+        // The audit only ever warns (it returns strings, never an error): a missing
+        // TopShelfWide.png is named, the export itself is untouched.
+        let names: Vec<String> = [
+            "Payload/Game.app/GameIconTV.png",
+            "Payload/Game.app/TopShelf.png",
+            "Payload/Game.app/Frameworks/DmGameProbe.framework/DmGameProbe",
+            "Payload/Game.app/Frameworks/DmGameProbe.framework/Info.plist",
+        ]
+        .iter()
+        .map(|n| n.to_string())
+        .collect();
+        let warnings = audit_tvos_export(&names);
+        assert_eq!(warnings.len(), 2, "{warnings:?}");
+        assert!(warnings[0].contains("TopShelfWide.png"), "{warnings:?}");
+        // The framework's Info.plist does not stand in for the player's own.
+        assert!(warnings[1].contains("Info.plist"), "{warnings:?}");
+        assert_eq!(
+            missing_tvos_entries(&names),
+            vec!["TopShelfWide.png", "Info.plist"]
+        );
     }
 }
