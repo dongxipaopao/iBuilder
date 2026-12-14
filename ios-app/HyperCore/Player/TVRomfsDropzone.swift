@@ -36,7 +36,9 @@ final class TVRomfsDropzoneServer: @unchecked Sendable {
     var onUploadProgress: ((Int64, Int64) -> Void)?
     /// The upload body is complete on disk and the 200 response has been sent. Ownership of the staging file
     /// passes to the model.
-    var onUploadFinished: ((URL) -> Void)?
+    /// The upload body is complete: staging file, original file name, and the kind the page selected
+    /// ("romfs" for the RomFS page; "save" / "cheat" / "dlc" / "keys" for the late-import page).
+    var onUploadFinished: ((URL, String, String) -> Void)?
     /// An upload that had begun ended early (timeout, interruption, disk error).
     var onUploadFailed: ((String) -> Void)?
     /// A request was refused before any transfer began (bad name, bad size, the accept check...).
@@ -63,8 +65,21 @@ final class TVRomfsDropzoneServer: @unchecked Sendable {
     /// Where an accepted upload is written, whole: the model owns the name (and the file, once finished).
     private let stagingFile: URL
 
-    init(stagingFile: URL) {
+    /// What this dropzone accepts and what its page says. The default is the RomFS.img page, unchanged.
+    struct Config {
+        var extensions: Set<String> = ["img"]
+        var title = "Send RomFS.img to this Apple TV"
+        var blurb = "Choose the RomFS.img file the export left beside its IPA. It uploads over your Wi-Fi, straight into the game on this TV."
+        var button = "Choose RomFS.img"
+        /// (value, label) choices shown above the drop area; empty: no selector, kind is "romfs".
+        var kindOptions: [(String, String)] = []
+        var refusedText = "Only the RomFS.img file (.img) is accepted."
+    }
+    private let config: Config
+
+    init(stagingFile: URL, config: Config = Config()) {
         self.stagingFile = stagingFile
+        self.config = config
     }
 
     func start() {
@@ -226,7 +241,7 @@ final class TVRomfsDropzoneServer: @unchecked Sendable {
             switch (method, path) {
             case ("GET", "/"):
                 await respond(connection, status: 200, reason: "OK",
-                        contentType: "text/html; charset=utf-8", body: Data(Self.uploadPage.utf8))
+                        contentType: "text/html; charset=utf-8", body: Data(uploadPage.utf8))
             case ("GET", "/status"):
                 let status = DispatchQueue.main.sync { statusProvider?() } ?? (phase: "waiting", detail: "")
                 let object: [String: String] = ["phase": status.phase, "detail": status.detail]
@@ -265,12 +280,13 @@ final class TVRomfsDropzoneServer: @unchecked Sendable {
             return
         }
         let filename = (decoded as NSString).lastPathComponent
-        guard (filename as NSString).pathExtension.lowercased() == "img" else {
+        guard config.extensions.contains((filename as NSString).pathExtension.lowercased()) else {
             await respond(connection, status: 400, reason: "Bad Request",
-                    contentType: "text/plain; charset=utf-8", body: Data("Only the RomFS.img file (.img) is accepted.".utf8))
-            emit { self.onUploadRejected?("Only the RomFS.img file (.img) is accepted.") }
+                    contentType: "text/plain; charset=utf-8", body: Data(config.refusedText.utf8))
+            emit { self.onUploadRejected?(self.config.refusedText) }
             return
         }
+        let kind = headers["x-kind"]?.lowercased() ?? "romfs"
         guard let lengthText = headers["content-length"], !lengthText.isEmpty,
               lengthText.utf8.allSatisfy({ $0 >= 48 && $0 <= 57 }),
               let total = Int64(lengthText), total > 0 else {
@@ -363,7 +379,7 @@ final class TVRomfsDropzoneServer: @unchecked Sendable {
         await respond(connection, status: 200, reason: "OK",
             contentType: "text/plain; charset=utf-8", body: Data("Received \(filename).".utf8))
         handedOff = true
-        emit { self.onUploadFinished?(file) }
+        emit { self.onUploadFinished?(file, filename, kind) }
     }
 
     // MARK: - Responses and reads
@@ -414,13 +430,30 @@ final class TVRomfsDropzoneServer: @unchecked Sendable {
 
     /// One self-contained page: no external resources, raw-body upload with a
     /// progress bar, then it polls /status until the TV reports done or failed.
-    private static let uploadPage = """
+    private var uploadPage: String {
+        var page = Self.uploadPageTemplate
+        page = page.replacingOccurrences(of: "__TITLE__", with: config.title)
+        page = page.replacingOccurrences(of: "__BLURB__", with: config.blurb)
+        page = page.replacingOccurrences(of: "__BUTTON__", with: config.button)
+        page = page.replacingOccurrences(of: "__ACCEPT__", with: config.extensions.sorted().map { "." + $0 }.joined(separator: ","))
+        page = page.replacingOccurrences(of: "__EXTS__", with: config.extensions.sorted().map { "'." + $0 + "'" }.joined(separator: ","))
+        page = page.replacingOccurrences(of: "__REFUSED__", with: config.refusedText)
+        if config.kindOptions.isEmpty {
+            page = page.replacingOccurrences(of: "__KINDROW__", with: "")
+        } else {
+            let options = config.kindOptions.map { "<option value=\"" + $0.0 + "\">" + $0.1 + "</option>" }.joined()
+            page = page.replacingOccurrences(of: "__KINDROW__", with: "<p><select id=\"kind\" style=\"font-size:17px;padding:10px;border-radius:10px;width:100%\">" + options + "</select></p>")
+        }
+        return page
+    }
+
+    private static let uploadPageTemplate = """
         <!DOCTYPE html>
         <html lang="en">
         <head>
         <meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1">
-        <title>Send RomFS.img</title>
+        <title>__TITLE__</title>
         <style>
         body { font-family: -apple-system, system-ui, sans-serif; margin: 24px; background: #101014; color: #f2f2f7; }
         h1 { font-size: 22px; }
@@ -437,12 +470,12 @@ final class TVRomfsDropzoneServer: @unchecked Sendable {
         </style>
         </head>
         <body>
-        <h1>Send RomFS.img to this Apple TV</h1>
-        <p>Choose the RomFS.img file the export left beside its IPA. It uploads over your Wi-Fi, straight into the game on this TV.</p>
+        <h1>__TITLE__</h1>
+        <p>__BLURB__</p>__KINDROW__
         <div id="drop">
           <p id="name">No file chosen</p>
-          <button id="pick" type="button">Choose RomFS.img</button>
-          <input type="file" id="file" accept=".img">
+          <button id="pick" type="button">__BUTTON__</button>
+          <input type="file" id="file" accept="__ACCEPT__">
         </div>
         <div id="barwrap"><div id="bar"></div></div>
         <p id="status">Ready</p>
@@ -470,8 +503,9 @@ final class TVRomfsDropzoneServer: @unchecked Sendable {
         });
         function startUpload(file) {
           if (busy) { return; }
-          if (!file.name.toLowerCase().endsWith('.img')) {
-            statusEl.textContent = 'Only the RomFS.img file (.img) is accepted.';
+          var exts = [__EXTS__];
+          if (!exts.some(function(e) { return file.name.toLowerCase().endsWith(e); })) {
+            statusEl.textContent = '__REFUSED__';
             return;
           }
           busy = true;
@@ -483,6 +517,8 @@ final class TVRomfsDropzoneServer: @unchecked Sendable {
           var xhr = new XMLHttpRequest();
           xhr.open('POST', '/upload');
           xhr.setRequestHeader('X-Filename', encodeURIComponent(file.name));
+          var kindEl = document.getElementById('kind');
+          xhr.setRequestHeader('X-Kind', kindEl ? kindEl.value : 'romfs');
           xhr.upload.onprogress = function(e) {
             if (e.lengthComputable) {
               var pct = Math.round(e.loaded * 100 / e.total);

@@ -377,6 +377,63 @@ pub unsafe extern "C" fn ibuilder_dlc_inspect(
     })
 }
 
+/// `ibuilder_dlc_import(container, documents, title_id, buf, cap)`: late DLC import, no rebuild. The container's
+/// add-on contents that belong to `title_id` are written as full images to `documents/games/<title_id>/aoc/<index>.img`
+/// (the folder the boot lists as DM_AOC_DIR), so they apply at the next launch. Existing images of other indices are
+/// left exactly as they are. Keys must be loaded (`ibuilder_direct_set_keys`). Returns the number of DLC written,
+/// or a negative code with the reason in `buf` / `ibuilder_last_error()`.
+///
+/// # Safety
+/// All pointers NUL-terminated or NULL; `buf` NULL or valid for `cap` bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ibuilder_dlc_import(
+    container: *const c_char,
+    documents: *const c_char,
+    title_id: *const c_char,
+    buf: *mut c_char,
+    cap: c_int,
+) -> c_int {
+    guard(E_PANIC, || {
+        let (Some(c), Some(docs), Some(tid)) =
+            (unsafe { text(container) }, unsafe { text(documents) }, unsafe { text(title_id) })
+        else {
+            set_error("ibuilder_dlc_import: NULL argument");
+            return E_BAD_ARG;
+        };
+        let fail = |m: String| {
+            set_error(format!("ibuilder_dlc_import: {m}"));
+            unsafe { fill(buf, cap, &m) };
+            E_IO
+        };
+        let Some(keys) = keys() else {
+            return fail("no prod.keys loaded (ibuilder_direct_set_keys)".into());
+        };
+        let Ok(application) = u64::from_str_radix(tid.trim(), 16) else {
+            return fail(format!("bad title id {tid}"));
+        };
+        let docs = Path::new(&docs);
+        let aoc = docs.join("games").join(tid.trim().to_uppercase()).join("aoc");
+        // the control data the build extracted, when it is here, names the add-on base id; else application + 0x1000
+        let nacp = std::fs::read(docs.join("extract/control.nacp"))
+            .or_else(|_| std::fs::read(docs.join("games").join(tid.trim().to_uppercase()).join("control.nacp")))
+            .ok();
+        let base = ibuilder_nup::dlc::aoc_base(nacp.as_deref(), application);
+        let say = |_: &str| {};
+        let chosen = match ibuilder_nup::dlc::plan(&[PathBuf::from(&c)], &keys, application, base, &say) {
+            Ok(v) => v,
+            Err(e) => return fail(e.to_string()),
+        };
+        match ibuilder_nup::dlc::write(&chosen, &aoc, &keys, None, &say, &|| false) {
+            Ok(written) => {
+                let msg = written.iter().map(|w| format!("{:016X} -> aoc/{}.img", w.title_id, w.index)).collect::<Vec<_>>().join("\n");
+                unsafe { fill(buf, cap, &msg) };
+                written.len() as c_int
+            }
+            Err(e) => fail(e.to_string()),
+        }
+    })
+}
+
 /// The text of [`ibuilder_content_meta`]: one line per content meta, `title_id TAB kind TAB version TAB application TAB source LF`.
 pub fn content_meta_lines(metas: &[hc_vfs::extract::ContentMeta]) -> String {
     use hc_vfs::extract::MetaKind;

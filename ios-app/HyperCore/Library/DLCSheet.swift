@@ -188,6 +188,27 @@ enum DLCStore {
         return (mine, nil)
     }
 
+    /// Late DLC import (no rebuild): the container's add-ons of `id` become full aoc/<index>.img images,
+    /// read at the next boot; other indices are untouched. Needs prod.keys in Documents.
+    static func importLate(file: URL, for id: String) -> (count: Int, error: String?) {
+        guard Engine.loadDirectKeys(reason: "DLC") else {
+            return (0, "缺少 prod.keys：先在导入页选 prod.keys 导入，再导入 DLC。")
+        }
+        var buf = [CChar](repeating: 0, count: 4096)
+        let rc = file.path.withCString { c in
+            Engine.documents.path.withCString { d in
+                id.withCString { t in ibuilder_dlc_import(c, d, t, &buf, Int32(buf.count)) }
+            }
+        }
+        if rc < 0 {
+            let said = String(cString: buf)
+            return (0, said.isEmpty ? Engine.lastError() : said)
+        }
+        // keep the list honest for a later rebuild/re-export from iBuilder
+        add(id, file: file)
+        return (Int(rc), nil)
+    }
+
     /// The summary of the game's row: « aucun », « 1 fichier · 3 DLC ».
     static func summary(_ id: String) -> String {
         let files = files(id)

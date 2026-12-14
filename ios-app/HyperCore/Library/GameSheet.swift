@@ -24,6 +24,7 @@ struct GameSheet: View {
     @State private var diagnosis: CrashDoctor.Diagnosis?
     @State private var confirmFix = false
     @State private var showMods = false
+    @State private var pickingSaveImport = false
     @State private var showGuide = false
     @State private var guideLine = String(localized: "vide")
     @State private var modsLine = String(localized: "aucun")
@@ -207,6 +208,25 @@ struct GameSheet: View {
                     reload()
                 }
             )
+        }
+        .safeFileImporter(isPresented: $pickingSaveImport, allowedContentTypes: JKSV.zipTypes, allowsMultipleSelection: false) { result in
+            switch result {
+            case .success(let urls):
+                guard let url = urls.first else { return }
+                guard !chain.running else {
+                    feedback = (String(localized: "Un build ou un jeu tourne : importe quand il est fini."), false); return
+                }
+                let scoped = url.startAccessingSecurityScopedResource()
+                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                let r = JKSV.importBackup(from: url, titleID: id, gameName: item.name)
+                feedback = (r.message, r.ok)
+                reload()
+            case .failure(let err):
+                let nsErr = err as NSError
+                if nsErr.domain != NSCocoaErrorDomain || nsErr.code != NSUserCancelledError {
+                    feedback = (err.localizedDescription, false)
+                }
+            }
         }
         .sheet(isPresented: $showMods, onDismiss: { reload() }) {
             ModsSheet(name: item.name, titleId: id, built: item.state == .built) {
@@ -1011,6 +1031,11 @@ struct GameSheet: View {
             Text("Partager").font(Theme.body(13, .semibold)).foregroundStyle(accentColor)
         }.buttonStyle(.plain).disabled(id.isEmpty)
     }
+    private func importSaveAction(_ accentColor: Color) -> some View {
+        Button { pickingSaveImport = true } label: {
+            Text("Importer").font(Theme.body(13, .semibold)).foregroundStyle(chain.running ? Theme.dim : accentColor)
+        }.buttonStyle(.plain).disabled(id.isEmpty || chain.running)
+    }
     private func copySaveAction(_ accentColor: Color) -> some View {
         Button { copySave() } label: {
             Text("Faire une copie").font(Theme.body(13, .semibold)).foregroundStyle(accentColor)
@@ -1024,15 +1049,15 @@ struct GameSheet: View {
                 HStack {
                     SectionLabel(title: "Sauvegardes")
                     Spacer()
-                    HStack(spacing: 12) { remoteSaveAction(palette.bright); saveTimelineAction(); shareSaveAction(palette.bright); copySaveAction(palette.bright) }
+                    HStack(spacing: 12) { remoteSaveAction(palette.bright); saveTimelineAction(); shareSaveAction(palette.bright); importSaveAction(palette.bright); copySaveAction(palette.bright) }
                 }
                 VStack(alignment: .leading, spacing: 8) {
                     SectionLabel(title: "Sauvegardes")
-                    HStack(spacing: 12) { remoteSaveAction(palette.bright); saveTimelineAction(); shareSaveAction(palette.bright); copySaveAction(palette.bright) }
+                    HStack(spacing: 12) { remoteSaveAction(palette.bright); saveTimelineAction(); shareSaveAction(palette.bright); importSaveAction(palette.bright); copySaveAction(palette.bright) }
                 }
                 VStack(alignment: .leading, spacing: 8) {
                     SectionLabel(title: "Sauvegardes")
-                    HStack(spacing: 12) { saveTimelineAction(); copySaveAction(palette.bright) }
+                    HStack(spacing: 12) { saveTimelineAction(); importSaveAction(palette.bright); copySaveAction(palette.bright) }
                     HStack(spacing: 12) { shareSaveAction(palette.bright); remoteSaveAction(palette.bright) }
                 }
             }

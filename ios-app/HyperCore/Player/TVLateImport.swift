@@ -1,0 +1,310 @@
+import Foundation
+import SwiftUI
+
+/// Late import on an exported tvOS player: save / cheats / DLC / prod.keys, after the game is already
+/// installed on the TV. The phone scans the QR code, picks the kind and the file, and the upload lands
+/// through the same dropzone server as RomFS.img. Everything applies at the next game launch (the game
+/// is not running while this page is up); nothing already installed is touched beyond the imported kind:
+/// a save import snapshots the current save first, a cheat import turns the imported sections on, a DLC
+/// import only adds/replaces its own aoc/<index>.img.
+@MainActor
+final class TVLateImportModel: ObservableObject {
+    enum Phase: Equatable {
+        case waiting
+        case receiving
+        case installing
+        case done(String)
+        case failed(String)
+    }
+
+    @Published private(set) var phase: Phase = .waiting
+    @Published private(set) var received: Int64 = 0
+    @Published private(set) var total: Int64 = 0
+    @Published private(set) var urlString: String?
+
+    private let game: GameEntry
+    private var server: TVRomfsDropzoneServer?
+    private var viewActive = false
+    private var localIP: String?
+
+    private static var stagingURL: URL { Engine.documents.appendingPathComponent("late-import.tmp") }
+
+    init(game: GameEntry) { self.game = game }
+
+    var busy: Bool { phase == .receiving || phase == .installing }
+    var fraction: Double { total > 0 ? min(1, Double(received) / Double(total)) : 0 }
+
+    var statusText: String {
+        switch phase {
+        case .waiting: return "等待手机发送文件…"
+        case .receiving: return "正在接收…"
+        case .installing: return "正在导入…"
+        case .done(let text): return text
+        case .failed(let text): return text
+        }
+    }
+
+    private var statusPhaseWord: String {
+        switch phase {
+        case .waiting: return "waiting"
+        case .receiving: return "receiving"
+        case .installing: return "verifying"
+        case .done: return "done"
+        case .failed: return "failed"
+        }
+    }
+
+    func start() {
+        viewActive = true
+        guard server == nil else { return }
+        guard let ip = TVRomfsImportModel.localIPAddress() else {
+            phase = .failed("没有网络地址：确认电视已连接 Wi-Fi 或网线。")
+            return
+        }
+        localIP = ip
+        var config = TVRomfsDropzoneServer.Config()
+        config.extensions = ["zip", "txt", "nsp", "xci", "nsz", "xcz", "keys"]
+        config.title = "导入存档 / 金手指 / DLC"
+        config.blurb = "先选类型，再选文件。导入完成后重启游戏即生效。存档选 JKSV 的 .zip；金手指选 .zip 或 <build id>.txt；DLC 选 .nsp/.xci；prod.keys 选 prod.keys。"
+        config.button = "选择文件"
+        config.kindOptions = [
+            ("save", "存档（JKSV .zip）"),
+            ("cheat", "金手指（.zip 或 .txt）"),
+            ("dlc", "DLC（.nsp / .xci）"),
+            ("keys", "prod.keys"),
+        ]
+        config.refusedText = "只接受 .zip / .txt / .nsp / .xci / .nsz / .xcz / prod.keys。"
+        let server = TVRomfsDropzoneServer(stagingFile: Self.stagingURL, config: config)
+        server.acceptCheck = { [weak self] size in
+            guard let self else { return nil }
+            if self.busy { return "另一个导入正在进行。" }
+            let free = Engine.freeBytes
+            if free >= 0, free < size + GameImport.margin { return "空间不足" }
+            return nil
+        }
+        server.onListening = { [weak self] port in
+            guard let self, self.viewActive, let ip = self.localIP else { return }
+            self.urlString = "http://\(ip):\(port)/"
+        }
+        server.onWaiting = { [weak self] text in
+            guard let self, self.viewActive, self.phase == .waiting else { return }
+            self.phase = .failed(text)
+        }
+        server.onStartFailure = { [weak self] text in
+            guard let self, self.viewActive else { return }
+            self.phase = .failed("发送服务启动失败：\(text)")
+        }
+        server.onUploadBegan = { [weak self] total in
+            guard let self, self.viewActive else { return }
+            self.total = total
+            self.received = 0
+            self.phase = .receiving
+        }
+        server.onUploadProgress = { [weak self] received, total in
+            guard let self, self.viewActive, self.phase == .receiving else { return }
+            self.received = received
+            self.total = total
+        }
+        server.onUploadFinished = { [weak self] file, filename, kind in
+            guard let self, self.viewActive else { return }
+            self.install(file: file, filename: filename, kind: kind)
+        }
+        server.onUploadFailed = { [weak self] text in
+            guard let self, self.viewActive else { return }
+            self.phase = .failed(text)
+        }
+        server.onUploadRejected = { [weak self] text in
+            guard let self, self.viewActive else { return }
+            self.phase = .failed(text)
+        }
+        server.statusProvider = { [weak self] in
+            guard let self else { return (phase: "waiting", detail: "") }
+            return (phase: self.statusPhaseWord, detail: self.statusText)
+        }
+        self.server = server
+        server.start()
+    }
+
+    func stop() {
+        viewActive = false
+        server?.stop()
+        server = nil
+        urlString = nil
+        if phase != .installing {
+            try? FileManager.default.removeItem(at: Self.stagingURL)
+            if phase == .receiving { phase = .waiting }
+        }
+    }
+
+    private func install(file: URL, filename: String, kind: String) {
+        phase = .installing
+        let game = self.game
+        Task.detached(priority: .userInitiated) {
+            let result = await Self.land(file: file, filename: filename, kind: kind, game: game)
+            try? FileManager.default.removeItem(at: file)
+            await MainActor.run { [weak self] in
+                guard let self else { return }
+                self.phase = result.ok ? .done(result.message) : .failed(result.message)
+            }
+        }
+    }
+
+    /// Blocking landing, off the main thread except the JKSV swap (MainActor by design).
+    private nonisolated static func land(file: URL, filename: String, kind: String, game: GameEntry) async -> (ok: Bool, message: String) {
+        let fm = FileManager.default
+        let ext = (filename as NSString).pathExtension.lowercased()
+        switch kind {
+        case "save":
+            guard ext == "zip" else { return (false, "存档请选 JKSV 的 .zip 文件。") }
+            // the game's folder must exist for the swap; creating it touches nothing else
+            try? fm.createDirectory(at: Engine.gameDir(game.id), withIntermediateDirectories: true)
+            let outcome = await MainActor.run {
+                JKSV.importBackup(from: file, titleID: game.id, gameName: game.name)
+            }
+            return outcome.ok
+                ? (true, "存档已导入，重启游戏生效。原存档已自动备份。")
+                : (false, outcome.message)
+        case "cheat":
+            if ext == "txt" {
+                // a lone <build id>.txt: stage it as <mod>/cheats/<file> so the importer recognises it
+                let stage = Engine.documents.appendingPathComponent(".late-cheat-\(UUID().uuidString)", isDirectory: true)
+                let cheats = stage.appendingPathComponent("cheats", isDirectory: true)
+                defer { try? fm.removeItem(at: stage) }
+                do {
+                    try fm.createDirectory(at: cheats, withIntermediateDirectories: true)
+                    try fm.copyItem(at: file, to: cheats.appendingPathComponent(filename))
+                } catch {
+                    return (false, error.localizedDescription)
+                }
+                return cheatResult(Mods.importFrom(path: stage.path, titleId: game.id))
+            }
+            guard ext == "zip" else { return (false, "金手指请选 .zip 或 <build id>.txt。") }
+            // the importer names a loose mod after the zip: keep the real name, not "late-import"
+            let named = file.deletingLastPathComponent().appendingPathComponent(filename)
+            try? fm.removeItem(at: named)
+            guard (try? fm.copyItem(at: file, to: named)) != nil else {
+                return cheatResult(Mods.importFrom(path: file.path, titleId: game.id))
+            }
+            defer { try? fm.removeItem(at: named) }
+            return cheatResult(Mods.importFrom(path: named.path, titleId: game.id))
+        case "dlc":
+            guard ["nsp", "xci", "nsz", "xcz"].contains(ext) else { return (false, "DLC 请选 .nsp / .xci 文件。") }
+            let named = file.deletingLastPathComponent().appendingPathComponent(filename)
+            try? fm.removeItem(at: named)
+            guard (try? fm.copyItem(at: file, to: named)) != nil else {
+                return (false, "DLC 文件暂存失败。")
+            }
+            defer { try? fm.removeItem(at: named) }
+            let r = DLCStore.importLate(file: named, for: game.id)
+            if let error = r.error { return (false, error) }
+            return (true, "DLC 已导入（\(r.count) 个），重启游戏生效。")
+        case "keys":
+            guard filename.lowercased() == "prod.keys" else { return (false, "请选择 prod.keys 文件。") }
+            let dest = Engine.documents.appendingPathComponent("prod.keys")
+            do {
+                try? fm.removeItem(at: dest)
+                try fm.copyItem(at: file, to: dest)
+                return (true, "prod.keys 已导入，现在可以导入 DLC。")
+            } catch {
+                return (false, error.localizedDescription)
+            }
+        default:
+            return (false, "未知导入类型：\(kind)")
+        }
+    }
+
+    private nonisolated static func cheatResult(_ r: Result<Mods.Report, Mods.ImportError>) -> (ok: Bool, message: String) {
+        switch r {
+        case .success(let report):
+            let notes = report.notes.isEmpty ? "" : "（\(report.notes.joined(separator: "；"))）"
+            return (true, "金手指已导入并开启（\(report.mods.joined(separator: ", "))），重启游戏生效。\(notes)")
+        case .failure(let error):
+            return (false, error.message)
+        }
+    }
+}
+
+struct TVLateImportView: View {
+    let game: GameEntry
+    let onClose: () -> Void
+
+    @StateObject private var model: TVLateImportModel
+    @State private var qrImage: UIImage?
+    @FocusState private var closeFocused: Bool
+
+    init(game: GameEntry, onClose: @escaping () -> Void) {
+        self.game = game
+        self.onClose = onClose
+        _model = StateObject(wrappedValue: TVLateImportModel(game: game))
+    }
+
+    var body: some View {
+        ZStack {
+            Theme.ambient
+            ScrollView {
+                VStack(alignment: .leading, spacing: 26) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(verbatim: game.name)
+                            .font(Theme.display(40))
+                            .foregroundStyle(Theme.text)
+                            .lineLimit(1)
+                        Text(verbatim: "导入存档 / 金手指 / DLC")
+                            .font(Theme.body(22, .semibold))
+                            .foregroundStyle(Theme.text)
+                        Text(verbatim: "手机扫码，先选类型再选文件。导入一次，重启游戏即生效；不影响已安装的游戏和其它内容。")
+                            .font(Theme.body(18))
+                            .foregroundStyle(Theme.muted)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Theme.card(
+                        VStack(alignment: .leading, spacing: 16) {
+                            if let url = model.urlString, let qr = qrImage {
+                                Image(uiImage: qr)
+                                    .interpolation(.none)
+                                    .resizable()
+                                    .frame(width: 260, height: 260)
+                                    .padding(12)
+                                    .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.white))
+                                Text(verbatim: url)
+                                    .font(Theme.body(20, .medium))
+                                    .foregroundStyle(Theme.accent)
+                            }
+                            HStack(spacing: 12) {
+                                if model.busy { ProgressView() }
+                                Text(verbatim: model.statusText)
+                                    .font(Theme.body(20, .medium))
+                                    .foregroundStyle(Theme.text)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                            if model.phase == .receiving, model.total > 0 {
+                                ProgressBar(value: model.fraction, height: 8)
+                                Text(verbatim: "\(byteText(model.received)) / \(byteText(model.total))")
+                                    .font(Theme.body(16))
+                                    .foregroundStyle(Theme.muted)
+                            }
+                            Button { onClose() } label: {
+                                Text(verbatim: "返回")
+                                    .font(Theme.body(20, .semibold))
+                                    .padding(.horizontal, 26)
+                                    .padding(.vertical, 12)
+                            }
+                            .tvPlayerButtonStyle(cornerRadius: 999)
+                            .focused($closeFocused)
+                        }
+                    )
+                }
+                .padding(48)
+                .frame(maxWidth: 1200, alignment: .leading)
+                .frame(maxWidth: .infinity)
+            }
+        }
+        .onAppear {
+            model.start()
+            closeFocused = true
+        }
+        .onDisappear { model.stop() }
+        .onChange(of: model.urlString) { _, newURL in
+            qrImage = newURL.flatMap { TVRomfsQRCode.image(for: $0, size: 260) }
+        }
+    }
+}

@@ -396,6 +396,10 @@ const void *ibuilder_hyper_fs_ops(void);
  *          (0 and an empty buf: no add-on content), IBUILDER_E_BAD_ARG, or IBUILDER_E_IO with the reason in buf and ibuilder_last_error().  The build takes the DLC through the config key `nsp_dlc` (`|`-separated paths) and writes
  *          Documents/games/<title id>/aoc/<index>.img. */
 int ibuilder_dlc_inspect(const char *container, char *buf, int cap);
+/*   ibuilder_dlc_import: late DLC import without a rebuild: the container's add-ons of title_id become full images in
+ *          documents/games/<title_id>/aoc/<index>.img (read at the next boot); other indices untouched. Keys loaded.
+ *          Returns how many DLC were written, or a negative code with the reason in buf. */
+int ibuilder_dlc_import(const char *container, const char *documents, const char *title_id, char *buf, int cap);
 /*   ibuilder_content_meta: what a .nsp / .xci / .nsz / .xcz says it is, from its content metas (CNMT), for the library's import list when the file name carries no [0100…] id.
  *          One line per meta, "title_id TAB kind TAB version TAB application TAB source LF": the meta's own 16-hex title id, "application" / "patch" / "addon" (or the type byte,
  *          "0x83"...), the raw version in decimal (an update's release is version >> 16), the 16-hex application it belongs to, "meta" (its extended header named it) or

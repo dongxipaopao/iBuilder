@@ -672,7 +672,15 @@ fn import(
                 remove_dir_all_under(&root, &dest).map_err(|e| format!("{name} : {e}"))?; // the same name again: the new files replace the old ones
             }
             fs::rename(stage.join(name), &dest).map_err(|e| format!("{name} : {e}"))?;
-            state.mods.entry(name.clone()).or_insert(true);
+            // Importing is the player's « turn this on »: the mod AND every cheat section it carries go on, so a
+            // cheat imported once works at the next boot with no second toggle hunt. Sections of mods that were
+            // not re-imported keep exactly the state they had.
+            state.mods.insert(name.clone(), true);
+            for p in placed.iter().filter(|p| &p.module == name && p.kind == "cheats") {
+                for section in cheat_sections(&text_of(&dest.join("cheats").join(&p.rel))) {
+                    state.cheat.insert((name.clone(), section), true);
+                }
+            }
         }
         write_state(docs, tid, &state).map_err(|e| format!("mods.tsv non écrit : {e}"))?;
         Ok(names)

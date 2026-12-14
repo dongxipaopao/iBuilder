@@ -117,7 +117,7 @@ final class TVRomfsImportModel: ObservableObject {
             self.received = received
             self.total = total
         }
-        server.onUploadFinished = { [weak self] file in
+        server.onUploadFinished = { [weak self] file, _, _ in
             guard let self, self.viewActive else { return }
             self.install(temp: file)
         }

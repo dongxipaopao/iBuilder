@@ -160,6 +160,8 @@ struct PlayerHome: View {
     /// The tvOS player's QR log-download page (`TVLogShare`): no share sheet on a TV, and a
     /// zip saved on the TV cannot be read back, so the phone scans and downloads it instead.
     @State private var showTVLogShare = false
+    @State private var showTVLateImport = false
+    @State private var showTVLateImport = false
     @State private var didAutoPresentTVImport = false
     @State private var playAfterTVImport = false
     @State private var playBlocked: String?
@@ -291,6 +293,23 @@ struct PlayerHome: View {
                             .accessibilityIdentifier("player-guide")
                         }
 
+                        if ExportedGame.isTVPlayer {
+                            Button { showTVLateImport = true } label: {
+                                HStack(spacing: 6) {
+                                    Image(systemName: "square.and.arrow.down")
+                                    Text(verbatim: "导入存档 / 金手指 / DLC")
+                                }
+                                .font(Theme.body(TVLayout.size(12, tv: 20), .semibold))
+                                .foregroundStyle(Theme.muted)
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 8)
+                                .background(Capsule().fill(.ultraThinMaterial))
+                                .overlay(Capsule().strokeBorder(Theme.line))
+                            }
+                            .tvPlayerButtonStyle(cornerRadius: 999)
+                            .accessibilityIdentifier("player-late-import")
+                        }
+
                         Button { shareLogs(game) } label: {
                             HStack(spacing: 6) {
                                 Image(systemName: "doc.text")
@@ -356,6 +375,11 @@ struct PlayerHome: View {
         }
         .tvPlayerPanel(item: $shareURL) { url in
             ShareSheet(url: url)
+        }
+        .fullScreenCover(isPresented: $showTVLateImport, onDismiss: refresh) {
+            if let game {
+                TVLateImportView(game: game) { showTVLateImport = false }
+            }
         }
         .fullScreenCover(isPresented: $showTVLogShare) {
             TVLogShareView(gameName: game?.name ?? "Jeu") { showTVLogShare = false }
