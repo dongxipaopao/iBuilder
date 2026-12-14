@@ -1409,7 +1409,7 @@ private struct CapturePreviewSheet: View {
 
 // MARK: - Cover chooser
 
-/// « Choisir une couverture… »: the Photos picker (no permission prompt) or a file; 512 × 512, JPEG 0.9, centred
+/// « Choisir une couverture… »: the Photos picker (no permission prompt) or a file; 1600 × 1600, JPEG 0.92, centred
 /// square crop, written as `games/<id>/cover.jpg`.  `icon.jpg` (the package's own) is what the library shows,
 /// the library prefers `cover.jpg` over it, and a build never touches `cover.jpg`.
 struct CoverChooser: ViewModifier {
@@ -1470,7 +1470,7 @@ struct CoverChooser: ViewModifier {
             shelf.notice = String(localized: "Couverture non changée : ce jeu n'a pas d'identifiant de titre ou l'image est illisible.")
             return
         }
-        let side: CGFloat = 512
+        let side: CGFloat = 1600
         let fmt = UIGraphicsImageRendererFormat(); fmt.scale = 1
         let crop = min(img.size.width, img.size.height)
         let out = UIGraphicsImageRenderer(size: CGSize(width: side, height: side), format: fmt).image { _ in
@@ -1478,7 +1478,7 @@ struct CoverChooser: ViewModifier {
             let w = img.size.width * scale, h = img.size.height * scale
             img.draw(in: CGRect(x: (side - w) / 2, y: (side - h) / 2, width: w, height: h))
         }
-        guard let jpeg = out.jpegData(compressionQuality: 0.9) else { return }
+        guard let jpeg = out.jpegData(compressionQuality: 0.92) else { return }
         let dir = Engine.gameDir(id)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         try? jpeg.write(to: dir.appendingPathComponent("cover.jpg"), options: .atomic)
