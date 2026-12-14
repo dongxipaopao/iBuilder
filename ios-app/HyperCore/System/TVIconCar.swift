@@ -184,7 +184,25 @@ enum TVIconCar {
         if isFlattened || isShelf {
             // Flattened: cid 4, chunk payload is bare LZFSE of the raw rows.
             // Shelf: cid 11, chunk payload is a Deepmap2 container per chunk.
-            let chunkRows = templateChunkRows() ?? [height]
+            // Subdivide the template's chunks so no KCBC chunk carries
+            // more than ~512KB of raw BGRA. With the 256px Switch icon
+            // stretched over the Shelf, a template chunk (480 rows at
+            // 3840px wide) compressed to almost nothing and decoded
+            // fine; a user-chosen HD cover makes that same chunk a
+            // multi-megabyte Deepmap2/LZFSE segment, and the TV then
+            // shows a black Top Shelf while the (small) icon renditions
+            // show the cover (0.3.36). Small chunks keep every segment
+            // in the size range the mosaic already proved decodable.
+            let maxRows = max(1, 524_288 / (width * 4))
+            var chunkRows: [Int] = []
+            for rows in templateChunkRows() ?? [height] {
+                var left = rows
+                while left > 0 {
+                    let take = min(left, maxRows)
+                    chunkRows.append(take)
+                    left -= take
+                }
+            }
             var container: [UInt8] = []
             var row = 0
             for rows in chunkRows {
@@ -237,7 +255,11 @@ enum TVIconCar {
     }
 
     private static func lzfse(_ raw: Data) -> [UInt8]? {
-        let capacity = raw.count + raw.count / 16 + 4096
+        // Generous headroom: photographic BGRA can expand under
+        // LZFSE, and a failed encode used to fall back to the
+        // raw (method 1) container, which the TV does not decode
+        // for Shelf renditions (black Top Shelf, 0.3.36).
+        let capacity = raw.count + raw.count / 4 + 65_536
         var dst = [UInt8](repeating: 0, count: capacity)
         let written = raw.withUnsafeBytes { src -> Int in
             guard let base = src.baseAddress else { return 0 }
