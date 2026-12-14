@@ -590,24 +590,12 @@ final class IPAExport: ObservableObject {
             image = decoded
             break
         }
-        // Smooth stepwise upscale: a Switch icon is 256px; drawing it straight
-        // into a 1920/2320px Top Shelf rendition renders as mosaic blocks on
-        // the TV. Doubling in steps with high interpolation (each step <=2x)
-        // gives a smooth banner instead of nearest-looking pixels.
-        if let src = image, src.width < 1920 {
-            var cur = src
-            while cur.width < 1920 {
-                let nw = min(cur.width * 2, 2560), nh = max(1, cur.height * nw / max(cur.width, 1))
-                guard let ctx = CGContext(data: nil, width: nw, height: nh, bitsPerComponent: 8, bytesPerRow: nw * 4,
-                                          space: CGColorSpaceCreateDeviceRGB(),
-                                          bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { break }
-                ctx.interpolationQuality = .high
-                ctx.draw(cur, in: CGRect(x: 0, y: 0, width: nw, height: nh))
-                guard let next = ctx.makeImage() else { break }
-                cur = next
-            }
-            image = cur
-        }
+        // The original cover is drawn straight into each rendition (high
+        // interpolation in draw). 0.3.34 first upscaled it stepwise
+        // (256px -> 2560px); the Top Shelf then came out completely black
+        // on the TV, so that step is gone. `original` is kept so a
+        // rendition that somehow renders blank can fall back to it.
+        let original = image
         let dir = FileManager.default.temporaryDirectory
         func draw(into ctx: CGContext, width: Int, height: Int) {
             ctx.interpolationQuality = .high
@@ -650,9 +638,13 @@ final class IPAExport: ObservableObject {
                                       space: space, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return nil }
             draw(into: ctx, width: width, height: height)
             guard let out = ctx.makeImage() else { return nil }
+            // Non-blank check: a rendition that rendered blank (all white,
+            // transparent or black) must never ship -- the TV shows it as a
+            // black Top Shelf. Fall back to the original cover image.
+            let chosen = (!Self.isBlank(out) || original == nil) ? out : original!
             let url = dir.appendingPathComponent("\(game.id)-\(name)")
             guard let dest = CGImageDestinationCreateWithURL(url as CFURL, UTType.png.identifier as CFString, 1, nil) else { return nil }
-            CGImageDestinationAddImage(dest, out, nil)
+            CGImageDestinationAddImage(dest, chosen, nil)
             return CGImageDestinationFinalize(dest) ? url : nil
         }
         // The layered catalog for the TV home screen: patch the CI-compiled
@@ -688,7 +680,7 @@ final class IPAExport: ObservableObject {
             assetsCar: assetsCar)
     }
 
-    /// True when every sampled pixel is (near-)white or transparent: a placeholder, not a cover.
+    /// True when every sampled pixel is (near-)white, transparent or black: a placeholder, not a cover.
     nonisolated private static func isBlank(_ image: CGImage) -> Bool {
         let side = 16
         var pixels = [UInt8](repeating: 0, count: side * side * 4)
@@ -696,10 +688,14 @@ final class IPAExport: ObservableObject {
                                   bytesPerRow: side * 4, space: CGColorSpaceCreateDeviceRGB(),
                                   bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
         ctx.draw(image, in: CGRect(x: 0, y: 0, width: side, height: side))
+        var allWhite = true, allBlack = true
         for i in stride(from: 0, to: pixels.count, by: 4) {
             let a = pixels[i + 3]
-            if a > 16, pixels[i] < 240 || pixels[i + 1] < 240 || pixels[i + 2] < 240 { return false }
+            if a > 16 {
+                if pixels[i] < 240 || pixels[i + 1] < 240 || pixels[i + 2] < 240 { allWhite = false }
+                if pixels[i] > 8 || pixels[i + 1] > 8 || pixels[i + 2] > 8 { allBlack = false }
+            }
         }
-        return true
+        return allWhite || allBlack
     }
 }

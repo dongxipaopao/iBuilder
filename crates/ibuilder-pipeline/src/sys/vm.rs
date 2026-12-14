@@ -478,10 +478,13 @@ pub fn rebalance_learned(
     if alias_abort && alias > 0x1000_0000 {
         // MotoGP23 (UE, TV 2026-12-14): alias-priority 2.50 GiB / heap 1.00 GiB mapped 2.00 GiB of
         // alias then the game aborted while loading, footprint ~1 GiB (not jetsam). The profile
-        // sized alias 1.25 GiB / heap 3.25 GiB; the block cannot hold both. A game whose survey
-        // says it sets a heap (or that already aborted this way) keeps the profile alias from
-        // the FIRST boot and gives the rest to the heap (2.25 GiB here) -- 0.3.33 waited for a
-        // learned abort, so a fresh install still crashed once (and re-export reset the log).
+        // sized alias 1.25 GiB / heap 3.25 GiB; the block cannot hold both, so after a proven
+        // abort keep the profile's alias and give the rest to the heap (2.25 GiB here). 0.3.34
+        // also gave this partition from the first boot to every game whose survey says it sets
+        // a heap: too broad -- a <1 GB game (Super Impossible Road) then flash-crashed while
+        // loading, where the alias-priority layout had worked. The survey alone no longer
+        // triggers it; only a learned abort does (a profile that already floored the alias
+        // region and sized a large heap still keeps that heap, below).
         let heap_new = fit.checked_sub(FRONT + stack + alias)?;
         if heap_new > HEAP_FLOOR {
             return Some((fit, alias, stack));
@@ -599,7 +602,12 @@ pub fn rebalance_profile(profile: &Path, framework: &Path, guest_log: Option<&Pa
     let pad = (profile_hex(profile, "mem_alias_align") - 0x4000).max(0) as u64;
     let hole = hole.saturating_sub(pad);
     let heap_need = guest_log.and_then(learned_heap_need);
-    let Some((fit, alias_new, stack_new)) = rebalance_learned(reserve, alias, stack, hole, span, heap_need, guest_log.is_some_and(learned_alias_abort) || (profile_hex(profile, "sets_heap") == 1 || (text.contains("sets a heap") && !text.contains("never sets a heap")))) else {
+    // Heap-first partition only for a game that has already aborted under the alias-priority
+    // layout (learned_alias_abort) or whose profile itself floored the alias region for a
+    // large heap (rebalance_learned's alias-floor branch). A survey "sets a heap" alone is
+    // not enough (0.3.34 regression: small games flash-crashed while loading).
+    let alias_abort = guest_log.is_some_and(learned_alias_abort);
+    let Some((fit, alias_new, stack_new)) = rebalance_learned(reserve, alias, stack, hole, span, heap_need, alias_abort) else {
         return false;
     };
     let heap_new = fit - FRONT - stack_new - alias_new;
@@ -644,7 +652,7 @@ pub fn rebalance_profile(profile: &Path, framework: &Path, guest_log: Option<&Pa
     say(&format!(
         "[gameapp] as-rebalance: the profile's {:.2} GB block cannot fit beside the framework's {:.2} GB span in this process's {:.2} GB hole (in either order), {}: block {:.2} GB, alias {:.2} GB instead of {:.2} GB, heap {:.2} GB, stack {:.2} GB",
         g(reserve), g(span), g(hole),
-        if heap_need.is_some_and(|n| n > HEAP_FLOOR) { "the last boot proved the game sets a heap that size, so the alias region gives way" } else if alias <= 0x1000_0000 { "the profile already floored the alias region and sized the heap, so the heap keeps the rest" } else { "so the heap region gives way" },
+        if heap_need.is_some_and(|n| n > HEAP_FLOOR) { "the last boot proved the game sets a heap that size, so the alias region gives way" } else if alias_abort && alias > 0x1000_0000 { "the last boot aborted under the alias-priority layout, so the profile alias stands and the heap takes the rest" } else if alias <= 0x1000_0000 { "the profile already floored the alias region and sized the heap, so the heap keeps the rest" } else { "so the heap region gives way" },
         g(fit), g(alias_new), g(alias), g(heap_new), g(stack_new)
     ));
     true
