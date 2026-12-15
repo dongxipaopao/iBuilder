@@ -367,9 +367,14 @@ struct PlayerHome: View {
         }
         .tvPlayerPanel(item: $panel, onDismiss: refresh) { p in
             switch p {
-            case .saves: PlayerSavesSheet(game: game, onUploadCover: ExportedGame.isTVPlayer ? {
+            case .saves: PlayerSavesSheet(game: game,
+                onUploadCover: ExportedGame.isTVPlayer ? {
                     panel = nil
                     // let the panel finish closing before the QR page presents
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { showTVLateImport = true }
+                } : nil,
+                onUploadSave: ExportedGame.isTVPlayer ? {
+                    panel = nil
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { showTVLateImport = true }
                 } : nil)
             case .settings: PlayerSettingsSheet(game: game)
