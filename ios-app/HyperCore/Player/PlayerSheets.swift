@@ -20,6 +20,7 @@ struct PlayerSavesSheet: View {
     @State private var shareURL: URL?
     @State private var pickingCover = false
     @State private var pickingSave = false
+    @FocusState private var uploadSaveFocused: Bool
 
     private var id: String { game?.id ?? "" }
 
@@ -30,12 +31,20 @@ struct PlayerSavesSheet: View {
                 HStack {
                     Text(verbatim: "存档").font(Theme.display(TVLayout.size(26, tv: 56), .bold)).foregroundStyle(Theme.text)
                     Spacer()
-                    Button("关闭") { dismiss() }.font(Theme.body(TVLayout.size(17, tv: 28), .semibold)).foregroundStyle(palette.bright).tvPlayerButtonStyle()
+                    Button { dismiss() } label: {
+                        Text(verbatim: "关闭")
+                            .font(Theme.body(TVLayout.size(17, tv: 27), .semibold))
+                            .foregroundStyle(Theme.text)
+                            .padding(.horizontal, TVLayout.size(18, tv: 32))
+                            .padding(.vertical, TVLayout.size(9, tv: 16))
+                            .background(Capsule().fill(Theme.raised))
+                            .overlay(Capsule().strokeBorder(Color.white.opacity(0.12)))
+                    }.tvPlayerButtonStyle(cornerRadius: 999)
                 }
                 Text("Ta progression reste sur cet \(DeviceCompat.deviceWord). Au lancement d'une partie, une copie se fait aussi toute seule si la sauvegarde a changé ; les 5 dernières copies auto sont gardées.")
                     .font(Theme.body(TVLayout.size(13, tv: 23))).foregroundStyle(Theme.muted)
                     .fixedSize(horizontal: false, vertical: true)
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: TVLayout.size(150, tv: 320)), spacing: TVLayout.size(10, tv: 20))], spacing: TVLayout.size(10, tv: 20)) {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: TVLayout.size(150, tv: 320)), spacing: TVLayout.size(10, tv: 26))], spacing: TVLayout.size(10, tv: 26)) {
                     CapsuleButton(title: "做一份副本", symbol: "plus.square.on.square", kind: .secondary, height: TVLayout.size(50, tv: 86), font: TVLayout.size(15, tv: 27)) {
                         message = Saves.snapshot(titleID: id, origin: .manuelle) != nil ? String(localized: "Copie faite.") : String(localized: "Aucune sauvegarde à copier pour l'instant.")
                         reload()
@@ -51,7 +60,7 @@ struct PlayerSavesSheet: View {
                     }.accessibilityIdentifier("player-saves-share")
                     CapsuleButton(title: "上传存档", symbol: "square.and.arrow.down", kind: .secondary, height: TVLayout.size(50, tv: 86), font: TVLayout.size(15, tv: 27)) {
                         if let onUploadSave { onUploadSave() } else { pickingSave = true }
-                    }.accessibilityIdentifier("player-saves-upload")
+                    }.accessibilityIdentifier("player-saves-upload").focused($uploadSaveFocused)
                     CapsuleButton(title: "上传封面", symbol: "photo", kind: .secondary, height: TVLayout.size(50, tv: 86), font: TVLayout.size(15, tv: 27)) {
                         if let onUploadCover { onUploadCover() } else { pickingCover = true }
                     }.accessibilityIdentifier("player-saves-cover")
@@ -76,16 +85,33 @@ struct PlayerSavesSheet: View {
                                     Text(verbatim: "\(s.origin.label) · \(byteText(s.bytes))").font(Theme.body(TVLayout.size(12, tv: 21))).foregroundStyle(Theme.muted)
                                 }
                                 Spacer()
-                                Button("还原") { restoring = s }.font(Theme.body(TVLayout.size(14, tv: 25), .semibold)).foregroundStyle(palette.bright)
+                                Button { restoring = s } label: {
+                                    Text(verbatim: "还原")
+                                        .font(Theme.body(TVLayout.size(14, tv: 25), .semibold))
+                                        .foregroundStyle(palette.bright)
+                                        .padding(.horizontal, TVLayout.size(16, tv: 30))
+                                        .padding(.vertical, TVLayout.size(8, tv: 14))
+                                        .background(Capsule().fill(palette.bright.opacity(0.16)))
+                                }.tvPlayerButtonStyle(cornerRadius: 999)
                                 Button {
                                     let r = Saves.exportArchive(s, gameName: game?.name)
                                     if let u = r.url { shareURL = u; message = "" } else { message = r.message }
                                 } label: {
-                                    Image(systemName: "square.and.arrow.up").font(.system(size: TVLayout.size(15, tv: 25), weight: .semibold)).foregroundStyle(Theme.muted)
-                                }
-                                Button { if Saves.delete(s) { reload() } } label: { Image(systemName: "trash").font(.system(size: TVLayout.size(15, tv: 25), weight: .semibold)).foregroundStyle(Theme.error.opacity(0.85)) }
+                                    Image(systemName: "square.and.arrow.up")
+                                        .font(.system(size: TVLayout.size(15, tv: 24), weight: .semibold))
+                                        .foregroundStyle(Theme.muted)
+                                        .frame(width: TVLayout.size(38, tv: 62), height: TVLayout.size(38, tv: 62))
+                                        .background(Circle().fill(Theme.raised))
+                                }.tvPlayerButtonStyle(cornerRadius: 999)
+                                Button { if Saves.delete(s) { reload() } } label: {
+                                    Image(systemName: "trash")
+                                        .font(.system(size: TVLayout.size(15, tv: 24), weight: .semibold))
+                                        .foregroundStyle(Theme.error.opacity(0.9))
+                                        .frame(width: TVLayout.size(38, tv: 62), height: TVLayout.size(38, tv: 62))
+                                        .background(Circle().fill(Theme.raised))
+                                }.tvPlayerButtonStyle(cornerRadius: 999)
                             }
-                            .tvPlayerButtonStyle().padding(.horizontal, TVLayout.size(14, tv: 26)).padding(.vertical, TVLayout.size(11, tv: 20))
+                            .padding(.horizontal, TVLayout.size(14, tv: 26)).padding(.vertical, TVLayout.size(11, tv: 20))
                         }
                     }
                 }
@@ -94,14 +120,13 @@ struct PlayerSavesSheet: View {
         }
         .background(Theme.sheet.ignoresSafeArea())
         .preferredColorScheme(.dark)
-        .onAppear(perform: reload)
+        .onAppear { reload(); if DeviceCompat.isTV { uploadSaveFocused = true } }
         .tvPlayerPanel(item: $shareURL) { url in
-            // UIActivityViewController does not exist on tvOS (weak import binds to zero).
+            // UIActivityViewController does not exist on tvOS, and the
+            // exported zip's sandbox path cannot be read back off a TV:
+            // serve it over the LAN behind a QR code instead.
             if DeviceCompat.isTV {
-                VStack(spacing: 12) {
-                    Text(verbatim: url.lastPathComponent).font(Theme.body(TVLayout.size(16, tv: 27), .semibold))
-                    Text(verbatim: url.path).font(Theme.body(TVLayout.size(13, tv: 22))).foregroundStyle(Theme.muted)
-                }.padding(Theme.inset)
+                TVSaveShareView(file: url) { shareURL = nil }
             } else {
                 ShareSheet(url: url)
             }
