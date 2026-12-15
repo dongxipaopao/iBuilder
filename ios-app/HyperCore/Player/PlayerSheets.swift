@@ -10,32 +10,37 @@ struct PlayerSavesSheet: View {
     let game: GameEntry?
     /// TV only: no file picker there, so « 上传封面 » opens the QR import page instead.
     var onUploadCover: (() -> Void)? = nil
+    /// TV only: « 上传存档 » likewise opens the QR import page (save type);
+    /// on iOS it picks a save file directly.
+    var onUploadSave: (() -> Void)? = nil
     @Environment(\.dismiss) private var dismiss
     @State private var snaps: [Saves.Snapshot] = []
     @State private var message = ""
     @State private var restoring: Saves.Snapshot?
     @State private var shareURL: URL?
     @State private var pickingCover = false
+    @State private var pickingSave = false
 
     private var id: String { game?.id ?? "" }
 
     var body: some View {
         let palette = game.map { CoverPalette.forItem(name: $0.name, iconData: $0.icon) } ?? .defaultFallback
         ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: TVLayout.size(14, tv: 26)) {
                 HStack {
-                    Text(verbatim: "存档").font(Theme.display(TVLayout.size(24, tv: 42), .bold)).foregroundStyle(Theme.text)
+                    Text(verbatim: "存档").font(Theme.display(TVLayout.size(26, tv: 56), .bold)).foregroundStyle(Theme.text)
                     Spacer()
-                    Button("关闭") { dismiss() }.font(Theme.body(TVLayout.size(17, tv: 24), .semibold)).foregroundStyle(palette.bright).tvPlayerButtonStyle()
+                    Button("关闭") { dismiss() }.font(Theme.body(TVLayout.size(17, tv: 28), .semibold)).foregroundStyle(palette.bright).tvPlayerButtonStyle()
                 }
                 Text("Ta progression reste sur cet \(DeviceCompat.deviceWord). Au lancement d'une partie, une copie se fait aussi toute seule si la sauvegarde a changé ; les 5 dernières copies auto sont gardées.")
-                    .font(Theme.body(12)).foregroundStyle(Theme.muted)
-                HStack(spacing: 10) {
-                    CapsuleButton(title: "做一份副本", symbol: "plus.square.on.square", kind: .secondary, height: TVLayout.size(46, tv: 70), font: TVLayout.size(14, tv: 21)) {
+                    .font(Theme.body(TVLayout.size(13, tv: 23))).foregroundStyle(Theme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: TVLayout.size(150, tv: 320)), spacing: TVLayout.size(10, tv: 20))], spacing: TVLayout.size(10, tv: 20)) {
+                    CapsuleButton(title: "做一份副本", symbol: "plus.square.on.square", kind: .secondary, height: TVLayout.size(50, tv: 86), font: TVLayout.size(15, tv: 27)) {
                         message = Saves.snapshot(titleID: id, origin: .manuelle) != nil ? String(localized: "Copie faite.") : String(localized: "Aucune sauvegarde à copier pour l'instant.")
                         reload()
                     }.accessibilityIdentifier("player-saves-copy")
-                    CapsuleButton(title: "分享存档", symbol: "square.and.arrow.up", kind: .secondary, height: TVLayout.size(46, tv: 70), font: TVLayout.size(14, tv: 21)) {
+                    CapsuleButton(title: "分享存档", symbol: "square.and.arrow.up", kind: .secondary, height: TVLayout.size(50, tv: 86), font: TVLayout.size(15, tv: 27)) {
                         if let s = Saves.snapshot(titleID: id, origin: .manuelle) {
                             let r = Saves.exportArchive(s, gameName: game?.name)
                             if let u = r.url { shareURL = u; message = "" } else { message = r.message }
@@ -44,37 +49,43 @@ struct PlayerSavesSheet: View {
                         }
                         reload()
                     }.accessibilityIdentifier("player-saves-share")
-                    CapsuleButton(title: "上传封面", symbol: "photo", kind: .secondary, height: TVLayout.size(46, tv: 70), font: TVLayout.size(14, tv: 21)) {
+                    CapsuleButton(title: "上传存档", symbol: "square.and.arrow.down", kind: .secondary, height: TVLayout.size(50, tv: 86), font: TVLayout.size(15, tv: 27)) {
+                        if let onUploadSave { onUploadSave() } else { pickingSave = true }
+                    }.accessibilityIdentifier("player-saves-upload")
+                    CapsuleButton(title: "上传封面", symbol: "photo", kind: .secondary, height: TVLayout.size(50, tv: 86), font: TVLayout.size(15, tv: 27)) {
                         if let onUploadCover { onUploadCover() } else { pickingCover = true }
                     }.accessibilityIdentifier("player-saves-cover")
                 }
+                Text(verbatim: "上传存档可选 .zip 或单个存档文件（如 MUD64.8，不用先压缩）；导入前自动备份原存档，重启游戏生效。")
+                    .font(Theme.body(TVLayout.size(13, tv: 23))).foregroundStyle(Theme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
                 CoverLibraryStrip(titleID: id) { message = "封面已更换，返回主页即显示。" }
                 Text(verbatim: "封面上传后返回主页即显示；电视桌面图标 / TopShelf 在安装包里，要换需手机换封面后重新导出覆盖安装（存档保留）。")
-                    .font(Theme.body(TVLayout.size(12, tv: 18))).foregroundStyle(Theme.muted)
+                    .font(Theme.body(TVLayout.size(13, tv: 23))).foregroundStyle(Theme.muted)
                     .fixedSize(horizontal: false, vertical: true)
-                if !message.isEmpty { Text(message).font(Theme.body(12)).foregroundStyle(Theme.muted) }
+                if !message.isEmpty { Text(message).font(Theme.body(TVLayout.size(13, tv: 23), .medium)).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true) }
                 if snaps.isEmpty {
-                    Text(verbatim: "暂无副本。").font(Theme.body(13)).foregroundStyle(Theme.dim).padding(.top, 8)
+                    Text(verbatim: "暂无副本。").font(Theme.body(TVLayout.size(14, tv: 25))).foregroundStyle(Theme.dim).padding(.top, 8)
                 } else {
                     GroupCard {
                         ForEach(Array(snaps.enumerated()), id: \.element.id) { i, s in
                             if i > 0 { Hairline() }
                             HStack(spacing: 10) {
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text(Saves.humanStamp.string(from: s.date)).font(Theme.body(14)).foregroundStyle(Theme.text)
-                                    Text(verbatim: "\(s.origin.label) · \(byteText(s.bytes))").font(Theme.body(11)).foregroundStyle(Theme.muted)
+                                    Text(Saves.humanStamp.string(from: s.date)).font(Theme.body(TVLayout.size(15, tv: 27), .semibold)).foregroundStyle(Theme.text)
+                                    Text(verbatim: "\(s.origin.label) · \(byteText(s.bytes))").font(Theme.body(TVLayout.size(12, tv: 21))).foregroundStyle(Theme.muted)
                                 }
                                 Spacer()
-                                Button("还原") { restoring = s }.font(Theme.body(13, .semibold)).foregroundStyle(palette.bright)
+                                Button("还原") { restoring = s }.font(Theme.body(TVLayout.size(14, tv: 25), .semibold)).foregroundStyle(palette.bright)
                                 Button {
                                     let r = Saves.exportArchive(s, gameName: game?.name)
                                     if let u = r.url { shareURL = u; message = "" } else { message = r.message }
                                 } label: {
-                                    Image(systemName: "square.and.arrow.up").foregroundStyle(Theme.muted)
+                                    Image(systemName: "square.and.arrow.up").font(.system(size: TVLayout.size(15, tv: 25), weight: .semibold)).foregroundStyle(Theme.muted)
                                 }
-                                Button { if Saves.delete(s) { reload() } } label: { Image(systemName: "trash").foregroundStyle(Theme.error.opacity(0.85)) }
+                                Button { if Saves.delete(s) { reload() } } label: { Image(systemName: "trash").font(.system(size: TVLayout.size(15, tv: 25), weight: .semibold)).foregroundStyle(Theme.error.opacity(0.85)) }
                             }
-                            .tvPlayerButtonStyle().padding(.horizontal, 14).padding(.vertical, 11)
+                            .tvPlayerButtonStyle().padding(.horizontal, TVLayout.size(14, tv: 26)).padding(.vertical, TVLayout.size(11, tv: 20))
                         }
                     }
                 }
@@ -88,11 +99,20 @@ struct PlayerSavesSheet: View {
             // UIActivityViewController does not exist on tvOS (weak import binds to zero).
             if DeviceCompat.isTV {
                 VStack(spacing: 12) {
-                    Text(verbatim: url.lastPathComponent).font(Theme.body(16, .semibold))
-                    Text(verbatim: url.path).font(Theme.body(13)).foregroundStyle(Theme.muted)
+                    Text(verbatim: url.lastPathComponent).font(Theme.body(TVLayout.size(16, tv: 27), .semibold))
+                    Text(verbatim: url.path).font(Theme.body(TVLayout.size(13, tv: 22))).foregroundStyle(Theme.muted)
                 }.padding(Theme.inset)
             } else {
                 ShareSheet(url: url)
+            }
+        }
+        .safeFileImporter(isPresented: $pickingSave, allowedContentTypes: JKSV.zipTypes, allowsMultipleSelection: false) { result in
+            if case .success(let urls) = result, let url = urls.first {
+                let scoped = url.startAccessingSecurityScopedResource()
+                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                let r = JKSV.importBackup(from: url, titleID: id, gameName: game?.name ?? "")
+                message = r.message
+                reload()
             }
         }
         .safeFileImporter(isPresented: $pickingCover, allowedContentTypes: [.image]) { result in
@@ -231,7 +251,7 @@ struct PlayerDiagnosticsSheet: View {
                     if !chain.lines.isEmpty { LogPane(title: "Dernière partie", source: .text(chain.lines.joined(separator: "\n")), maxLines: 40) }
                     LogPane(title: "Log de l'app", source: .file("gameapp.ui.log"), maxLines: 40)
                 }
-                CapsuleButton(title: "分享日志", symbol: "square.and.arrow.up", kind: .secondary, height: TVLayout.size(46, tv: 70), font: TVLayout.size(14, tv: 21)) {
+                CapsuleButton(title: "分享日志", symbol: "square.and.arrow.up", kind: .secondary, height: TVLayout.size(50, tv: 86), font: TVLayout.size(15, tv: 27)) {
                     // On a TV the logs leave by QR code (`TVLogShare`): the phone downloads the zip.
                     if ExportedGame.isTVPlayer { showTVLogShare = true }
                     else { shareURL = PlayerLogs.zip(name: game?.name ?? "Jeu") }
