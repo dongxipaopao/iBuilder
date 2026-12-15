@@ -66,16 +66,16 @@ final class TVLateImportModel: ObservableObject {
         var config = TVRomfsDropzoneServer.Config()
         config.extensions = ["zip", "txt", "nsp", "xci", "nsz", "xcz", "keys", "jpg", "jpeg", "png", "webp", "heic", "heif"]
         config.title = "导入存档 / 金手指 / DLC / 封面"
-        config.blurb = "先选类型，再选文件。导入完成后重启游戏即生效（封面返回主页即显示）。存档选 JKSV 的 .zip；金手指选 .zip 或 <build id>.txt；DLC 选 .nsp/.xci；prod.keys 选 prod.keys；封面选 .jpg/.png 图片，建议高清宽图。"
+        config.blurb = "先选类型，再选文件。导入完成后重启游戏即生效（封面返回主页即显示）。存档选 .zip、或单个存档文件（如 MUD64.8，不用先压缩）；金手指选 .zip 或 <build id>.txt；DLC 选 .nsp/.xci；prod.keys 选 prod.keys；封面选 .jpg/.png 图片，建议高清宽图。"
         config.button = "选择文件"
         config.kindOptions = [
-            ("save", "存档（JKSV .zip）"),
+            ("save", "存档（.zip 或单个存档文件）"),
             ("cheat", "金手指（.zip 或 .txt）"),
             ("dlc", "DLC（.nsp / .xci）"),
             ("keys", "prod.keys"),
             ("cover", "封面（.jpg / .png 图片）"),
         ]
-        config.refusedText = "只接受 .zip / .txt / .nsp / .xci / .nsz / .xcz / prod.keys / .jpg / .png 封面图片。"
+        config.refusedText = "存档可选任意存档文件或 .zip；其它类型只接受 .txt / .nsp / .xci / .nsz / .xcz / prod.keys / .jpg / .png 封面图片。"
         let server = TVRomfsDropzoneServer(stagingFile: Self.stagingURL, config: config)
         server.acceptCheck = { [weak self] size in
             guard let self else { return nil }
@@ -157,11 +157,18 @@ final class TVLateImportModel: ObservableObject {
         let ext = (filename as NSString).pathExtension.lowercased()
         switch kind {
         case "save":
-            guard ext == "zip" else { return (false, "存档请选 JKSV 的 .zip 文件。") }
+            // a .zip, or one raw save file (0.3.42): keep the real name, a raw
+            // file lands in the save under it, not under the staging name
+            let named = file.deletingLastPathComponent().appendingPathComponent(filename)
+            try? fm.removeItem(at: named)
+            guard (try? fm.copyItem(at: file, to: named)) != nil else {
+                return (false, "存档文件暂存失败。")
+            }
+            defer { try? fm.removeItem(at: named) }
             // the game's folder must exist for the swap; creating it touches nothing else
             try? fm.createDirectory(at: Engine.gameDir(game.id), withIntermediateDirectories: true)
             let outcome = await MainActor.run {
-                JKSV.importBackup(from: file, titleID: game.id, gameName: game.name)
+                JKSV.importBackup(from: named, titleID: game.id, gameName: game.name)
             }
             return outcome.ok
                 ? (true, "存档已导入，重启游戏生效。原存档已自动备份。")
