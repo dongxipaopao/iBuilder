@@ -608,7 +608,7 @@ final class IPAExport: ObservableObject {
         // rendition that somehow renders blank can fall back to it.
         let original = image
         let dir = FileManager.default.temporaryDirectory
-        func draw(into ctx: CGContext, width: Int, height: Int, fit: Bool = false) {
+        func draw(into ctx: CGContext, width: Int, height: Int) {
             ctx.interpolationQuality = .high
             // Opaque ground first: a transparent/white source can never render as a white tile.
             ctx.setFillColor(red: 0.07, green: 0.07, blue: 0.10, alpha: 1)
@@ -616,22 +616,14 @@ final class IPAExport: ObservableObject {
             if let image {
                 let w = CGFloat(image.width), h = CGFloat(image.height)
                 let tw = CGFloat(width), th = CGFloat(height)
-                if fit {
-                    // Top Shelf (0.3.40): aspect-fit, the whole art is
-                    // shown -- never centre-cropped (titles/faces at the
-                    // edges were cut off). The margins are the same art
-                    // aspect-filled and dimmed, so there are no hard bars.
-                    let fill = max(tw / w, th / h)
-                    ctx.draw(image, in: CGRect(x: (tw - w * fill) / 2, y: (th - h * fill) / 2, width: w * fill, height: h * fill))
-                    ctx.setFillColor(red: 0, green: 0, blue: 0, alpha: 0.55)
-                    ctx.fill(CGRect(x: 0, y: 0, width: width, height: height))
-                    let scale = min(tw / w, th / h)
-                    ctx.draw(image, in: CGRect(x: (tw - w * scale) / 2, y: (th - h * scale) / 2, width: w * scale, height: h * scale))
-                } else {
-                    // Icons: centre-cropped, never stretched.
-                    let scale = max(tw / w, th / h)
-                    ctx.draw(image, in: CGRect(x: (tw - w * scale) / 2, y: (th - h * scale) / 2, width: w * scale, height: h * scale))
-                }
+                // Single layer, aspect-fill (0.3.44): the art is scaled
+                // until it covers the whole rendition edge to edge --
+                // left/right filled, centre-cropped on the long axis,
+                // never stretched. 0.3.40's aspect-fit Top Shelf drew a
+                // dimmed filled copy behind the fitted art, which read
+                // as two stacked layers on the TV; that is gone.
+                let scale = max(tw / w, th / h)
+                ctx.draw(image, in: CGRect(x: (tw - w * scale) / 2, y: (th - h * scale) / 2, width: w * scale, height: h * scale))
             } else {
                 // No usable cover anywhere: a generated tile (initials on a colour), never blank.
                 let colours: [(CGFloat, CGFloat, CGFloat)] = [(0.42, 0.29, 0.85), (0.85, 0.20, 0.18), (0.18, 0.70, 0.63),
@@ -656,11 +648,11 @@ final class IPAExport: ObservableObject {
                 }
             }
         }
-        func png(_ width: Int, _ height: Int, _ name: String, fit: Bool = false) -> URL? {
+        func png(_ width: Int, _ height: Int, _ name: String) -> URL? {
             let space = CGColorSpaceCreateDeviceRGB()
             guard let ctx = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
                                       space: space, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return nil }
-            draw(into: ctx, width: width, height: height, fit: fit)
+            draw(into: ctx, width: width, height: height)
             guard let out = ctx.makeImage() else { return nil }
             // Non-blank check: a rendition that rendered blank (all white,
             // transparent or black) must never ship -- the TV shows it as a
@@ -686,7 +678,7 @@ final class IPAExport: ObservableObject {
                                              bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
                                              bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue
                                                  | CGBitmapInfo.byteOrder32Little.rawValue) else { return false }
-                   draw(into: ctx, width: width, height: height, fit: Double(width) / Double(max(1, height)) >= 2.4)
+                   draw(into: ctx, width: width, height: height)
                    return true
                }
                return ok ? pixels : nil
@@ -699,8 +691,8 @@ final class IPAExport: ObservableObject {
             icon3x: png(180, 180, "GameIcon60x60@3x.png"),
             iconTV: png(400, 240, "GameIconTV.png"),
             iconTV2x: png(800, 480, "GameIconTV@2x.png"),
-            topShelf: png(1920, 720, "TopShelf.png", fit: true),
-            topShelfWide: png(2320, 720, "TopShelfWide.png", fit: true),
+            topShelf: png(1920, 720, "TopShelf.png"),
+            topShelfWide: png(2320, 720, "TopShelfWide.png"),
             assetsCar: assetsCar)
     }
     /// Auto HD wide art for the Top Shelf (0.3.39): the Switch icon is only
