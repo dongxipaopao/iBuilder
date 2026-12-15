@@ -24,18 +24,18 @@ struct PlayerSavesSheet: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 HStack {
-                    Text("Sauvegardes").font(Theme.display(TVLayout.size(24, tv: 42), .bold)).foregroundStyle(Theme.text)
+                    Text(verbatim: "存档").font(Theme.display(TVLayout.size(24, tv: 42), .bold)).foregroundStyle(Theme.text)
                     Spacer()
-                    Button("Fermer") { dismiss() }.font(Theme.body(TVLayout.size(17, tv: 24), .semibold)).foregroundStyle(palette.bright).tvPlayerButtonStyle()
+                    Button("关闭") { dismiss() }.font(Theme.body(TVLayout.size(17, tv: 24), .semibold)).foregroundStyle(palette.bright).tvPlayerButtonStyle()
                 }
                 Text("Ta progression reste sur cet \(DeviceCompat.deviceWord). Au lancement d'une partie, une copie se fait aussi toute seule si la sauvegarde a changé ; les 5 dernières copies auto sont gardées.")
                     .font(Theme.body(12)).foregroundStyle(Theme.muted)
                 HStack(spacing: 10) {
-                    CapsuleButton(title: "Faire une copie", symbol: "plus.square.on.square", kind: .secondary, height: TVLayout.size(46, tv: 70), font: TVLayout.size(14, tv: 21)) {
+                    CapsuleButton(title: "做一份副本", symbol: "plus.square.on.square", kind: .secondary, height: TVLayout.size(46, tv: 70), font: TVLayout.size(14, tv: 21)) {
                         message = Saves.snapshot(titleID: id, origin: .manuelle) != nil ? String(localized: "Copie faite.") : String(localized: "Aucune sauvegarde à copier pour l'instant.")
                         reload()
                     }.accessibilityIdentifier("player-saves-copy")
-                    CapsuleButton(title: "Partager la sauvegarde", symbol: "square.and.arrow.up", kind: .secondary, height: TVLayout.size(46, tv: 70), font: TVLayout.size(14, tv: 21)) {
+                    CapsuleButton(title: "分享存档", symbol: "square.and.arrow.up", kind: .secondary, height: TVLayout.size(46, tv: 70), font: TVLayout.size(14, tv: 21)) {
                         if let s = Saves.snapshot(titleID: id, origin: .manuelle) {
                             let r = Saves.exportArchive(s, gameName: game?.name)
                             if let u = r.url { shareURL = u; message = "" } else { message = r.message }
@@ -54,7 +54,7 @@ struct PlayerSavesSheet: View {
                     .fixedSize(horizontal: false, vertical: true)
                 if !message.isEmpty { Text(message).font(Theme.body(12)).foregroundStyle(Theme.muted) }
                 if snaps.isEmpty {
-                    Text("Aucune copie.").font(Theme.body(13)).foregroundStyle(Theme.dim).padding(.top, 8)
+                    Text(verbatim: "暂无副本。").font(Theme.body(13)).foregroundStyle(Theme.dim).padding(.top, 8)
                 } else {
                     GroupCard {
                         ForEach(Array(snaps.enumerated()), id: \.element.id) { i, s in
@@ -65,7 +65,7 @@ struct PlayerSavesSheet: View {
                                     Text(verbatim: "\(s.origin.label) · \(byteText(s.bytes))").font(Theme.body(11)).foregroundStyle(Theme.muted)
                                 }
                                 Spacer()
-                                Button("Restaurer") { restoring = s }.font(Theme.body(13, .semibold)).foregroundStyle(palette.bright)
+                                Button("还原") { restoring = s }.font(Theme.body(13, .semibold)).foregroundStyle(palette.bright)
                                 Button {
                                     let r = Saves.exportArchive(s, gameName: game?.name)
                                     if let u = r.url { shareURL = u; message = "" } else { message = r.message }
@@ -106,9 +106,9 @@ struct PlayerSavesSheet: View {
                 }
             }
         }
-        .alert("Restaurer cette sauvegarde ?", isPresented: Binding(get: { restoring != nil }, set: { if !$0 { restoring = nil } }), presenting: restoring) { snap in
-            Button("Restaurer") { message = Saves.restore(snap).message; reload() }
-            Button("Annuler", role: .cancel) {}
+        .alert("还原这份存档？"), isPresented: Binding(get: { restoring != nil }, set: { if !$0 { restoring = nil } }), presenting: restoring) { snap in
+            Button("还原") { message = Saves.restore(snap).message; reload() }
+            Button("取消", role: .cancel) {}
         } message: { _ in Text("Elle remplace la sauvegarde actuelle ; l'état actuel est d'abord conservé (« avant-restauration »).") }
     }
 
@@ -128,9 +128,9 @@ struct PlayerSettingsSheet: View {
         ScrollView {
             VStack(alignment: .leading, spacing: TVLayout.size(14, tv: 28)) {
                 HStack {
-                    Text("Réglages").font(Theme.display(TVLayout.size(24, tv: 54), .bold)).foregroundStyle(Theme.text)
+                    Text(verbatim: "设置").font(Theme.display(TVLayout.size(24, tv: 54), .bold)).foregroundStyle(Theme.text)
                     Spacer()
-                    Button("Fermer") { dismiss() }.font(Theme.body(TVLayout.size(17, tv: 24), .semibold)).foregroundStyle(palette.bright).tvPlayerButtonStyle()
+                    Button("关闭") { dismiss() }.font(Theme.body(TVLayout.size(17, tv: 24), .semibold)).foregroundStyle(palette.bright).tvPlayerButtonStyle()
                 }
                 if let id = game?.id {
                     GameSettingsCard(id: id, refresh: $tick)
@@ -181,9 +181,9 @@ struct PlayerDiagnosticsSheet: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 HStack {
-                    Text("Diagnostics").font(Theme.display(TVLayout.size(24, tv: 42), .bold)).foregroundStyle(Theme.text)
+                    Text(verbatim: "诊断").font(Theme.display(TVLayout.size(24, tv: 42), .bold)).foregroundStyle(Theme.text)
                     Spacer()
-                    Button("Fermer") { dismiss() }.font(Theme.body(TVLayout.size(17, tv: 24), .semibold)).foregroundStyle(palette.bright).tvPlayerButtonStyle()
+                    Button("关闭") { dismiss() }.font(Theme.body(TVLayout.size(17, tv: 24), .semibold)).foregroundStyle(palette.bright).tvPlayerButtonStyle()
                 }
                 Theme.card(VStack(alignment: .leading, spacing: 8) {
                     SectionHeader(title: "Cet export", caption: v("signing") == "identity" ? "certificat" : v("signing") == "adhoc" ? "ad hoc" : "")
@@ -231,7 +231,7 @@ struct PlayerDiagnosticsSheet: View {
                     if !chain.lines.isEmpty { LogPane(title: "Dernière partie", source: .text(chain.lines.joined(separator: "\n")), maxLines: 40) }
                     LogPane(title: "Log de l'app", source: .file("gameapp.ui.log"), maxLines: 40)
                 }
-                CapsuleButton(title: "Partager les logs", symbol: "square.and.arrow.up", kind: .secondary, height: TVLayout.size(46, tv: 70), font: TVLayout.size(14, tv: 21)) {
+                CapsuleButton(title: "分享日志", symbol: "square.and.arrow.up", kind: .secondary, height: TVLayout.size(46, tv: 70), font: TVLayout.size(14, tv: 21)) {
                     // On a TV the logs leave by QR code (`TVLogShare`): the phone downloads the zip.
                     if ExportedGame.isTVPlayer { showTVLogShare = true }
                     else { shareURL = PlayerLogs.zip(name: game?.name ?? "Jeu") }
