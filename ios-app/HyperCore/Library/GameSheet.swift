@@ -1036,6 +1036,12 @@ struct GameSheet: View {
             Text("Importer").font(Theme.body(13, .semibold)).foregroundStyle(chain.running ? Theme.dim : accentColor)
         }.buttonStyle(.plain).disabled(id.isEmpty || chain.running)
     }
+    private func coverSaveAction(_ accentColor: Color) -> some View {
+        Button { dismiss(); shelf.pickingCover = item } label: {
+            Text(verbatim: "上传封面").font(Theme.body(13, .semibold)).foregroundStyle(accentColor)
+        }.buttonStyle(.plain).disabled(id.isEmpty)
+            .accessibilityIdentifier("game-saves-cover")
+    }
     private func copySaveAction(_ accentColor: Color) -> some View {
         Button { copySave() } label: {
             Text("Faire une copie").font(Theme.body(13, .semibold)).foregroundStyle(accentColor)
@@ -1049,16 +1055,16 @@ struct GameSheet: View {
                 HStack {
                     SectionLabel(title: "Sauvegardes")
                     Spacer()
-                    HStack(spacing: 12) { remoteSaveAction(palette.bright); saveTimelineAction(); shareSaveAction(palette.bright); importSaveAction(palette.bright); copySaveAction(palette.bright) }
+                    HStack(spacing: 12) { remoteSaveAction(palette.bright); saveTimelineAction(); shareSaveAction(palette.bright); importSaveAction(palette.bright); coverSaveAction(palette.bright); copySaveAction(palette.bright) }
                 }
                 VStack(alignment: .leading, spacing: 8) {
                     SectionLabel(title: "Sauvegardes")
-                    HStack(spacing: 12) { remoteSaveAction(palette.bright); saveTimelineAction(); shareSaveAction(palette.bright); importSaveAction(palette.bright); copySaveAction(palette.bright) }
+                    HStack(spacing: 12) { remoteSaveAction(palette.bright); saveTimelineAction(); shareSaveAction(palette.bright); importSaveAction(palette.bright); coverSaveAction(palette.bright); copySaveAction(palette.bright) }
                 }
                 VStack(alignment: .leading, spacing: 8) {
                     SectionLabel(title: "Sauvegardes")
                     HStack(spacing: 12) { saveTimelineAction(); importSaveAction(palette.bright); copySaveAction(palette.bright) }
-                    HStack(spacing: 12) { shareSaveAction(palette.bright); remoteSaveAction(palette.bright) }
+                    HStack(spacing: 12) { shareSaveAction(palette.bright); coverSaveAction(palette.bright); remoteSaveAction(palette.bright) }
                 }
             }
             if snaps.isEmpty {
@@ -1492,22 +1498,14 @@ struct CoverChooser: ViewModifier {
 
     private func apply(_ data: Data) {
         defer { shelf.pickingCover = nil }
-        guard let item = shelf.pickingCover, let id = item.game?.id ?? item.titleId, let img = UIImage(data: data) else {
+        guard let item = shelf.pickingCover, let id = item.game?.id ?? item.titleId, UIImage(data: data) != nil else {
             shelf.notice = String(localized: "Couverture non changée : ce jeu n'a pas d'identifiant de titre ou l'image est illisible.")
             return
         }
-        let fmt = UIGraphicsImageRendererFormat(); fmt.scale = 1
-        let longest = max(img.size.width, img.size.height)
-        let scale = longest > 2560 ? 2560 / longest : 1
-        let size = CGSize(width: max(1, (img.size.width * scale).rounded()),
-                          height: max(1, (img.size.height * scale).rounded()))
-        let out = UIGraphicsImageRenderer(size: size, format: fmt).image { _ in
-            img.draw(in: CGRect(origin: .zero, size: size))
+        guard CoverUpload.write(data, titleID: id) else {
+            shelf.notice = String(localized: "Couverture non changée : ce jeu n'a pas d'identifiant de titre ou l'image est illisible.")
+            return
         }
-        guard let jpeg = out.jpegData(compressionQuality: 0.92) else { return }
-        let dir = Engine.gameDir(id)
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        try? jpeg.write(to: dir.appendingPathComponent("cover.jpg"), options: .atomic)
         shelf.notice = String(localized: "« \(item.name) » a la couverture que tu as choisie.")
         library.refresh()
     }
