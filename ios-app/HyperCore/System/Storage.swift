@@ -784,6 +784,9 @@ enum Saves {
         } else {
             resolvedName = titleID
         }
+        // The Exports folder must exist before the zip is written into it
+        // (on tvOS `documents` is Caches, which the system may have purged).
+        try? fm.createDirectory(at: exportsDir, withIntermediateDirectories: true)
         let zipURL = SaveArchiveNaming.uniqueZipURL(
             in: exportsDir,
             game: resolvedName,
@@ -798,13 +801,19 @@ enum Saves {
             return ArchiveExport(url: nil, message: errMsg)
         }
         var isDir: ObjCBool = false
-        guard fm.fileExists(atPath: zipURL.path, isDirectory: &isDir), !isDir.boolValue else {
+        let zipBytes = (try? fm.attributesOfItem(atPath: zipURL.path)[.size] as? NSNumber)??.int64Value ?? 0
+        guard fm.fileExists(atPath: zipURL.path, isDirectory: &isDir), !isDir.boolValue, zipBytes > 0 else {
             return ArchiveExport(url: nil, message: String(localized: "Export impossible."))
         }
         RunJournal.app("export zip sauvegarde : \(resolvedName) → \(zipURL.lastPathComponent) (\(said))")
+        // Where the zip can actually be picked up: Files on iOS; on tvOS
+        // there is no Files app and the sandbox path means nothing, so the
+        // share page serves it over the LAN behind a QR code instead.
         return ArchiveExport(
             url: zipURL,
-            message: String(localized: "Exportée : \(zipURL.lastPathComponent) (Fichiers › iBuilderNX › Exports)")
+            message: DeviceCompat.isTV
+                ? "存档已打包：\(zipURL.lastPathComponent)，扫码下载到手机。"
+                : "存档已导出：\(zipURL.lastPathComponent)（文件 › iBuilderNX › Exports）"
         )
     }
 
