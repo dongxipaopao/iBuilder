@@ -21,7 +21,7 @@ struct SaveTimelineButton: View {
 
     var body: some View {
         Button { open = true } label: {
-            Text("Frise").font(Theme.body(13, .semibold)).foregroundStyle(titleID.isEmpty ? Theme.dim : accent)
+            Text("Frise").font(Theme.body(13, .semibold)).lineLimit(1).minimumScaleFactor(0.85).foregroundStyle(titleID.isEmpty ? Theme.dim : accent)
         }
         .buttonStyle(.plain)
         .disabled(titleID.isEmpty)
