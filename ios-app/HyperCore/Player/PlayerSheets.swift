@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// The three panels of the player screen.  One game's: nothing here lists, imports or builds anything.
 
@@ -7,11 +8,14 @@ import SwiftUI
 /// Backup (« Faire une copie »), restore (asks first, keeps the current state as « avant-restauration »), export (the share sheet).
 struct PlayerSavesSheet: View {
     let game: GameEntry?
+    /// TV only: no file picker there, so « 上传封面 » opens the QR import page instead.
+    var onUploadCover: (() -> Void)? = nil
     @Environment(\.dismiss) private var dismiss
     @State private var snaps: [Saves.Snapshot] = []
     @State private var message = ""
     @State private var restoring: Saves.Snapshot?
     @State private var shareURL: URL?
+    @State private var pickingCover = false
 
     private var id: String { game?.id ?? "" }
 
@@ -40,7 +44,13 @@ struct PlayerSavesSheet: View {
                         }
                         reload()
                     }.accessibilityIdentifier("player-saves-share")
+                    CapsuleButton(title: "上传封面", symbol: "photo", kind: .secondary, height: TVLayout.size(46, tv: 70), font: TVLayout.size(14, tv: 21)) {
+                        if let onUploadCover { onUploadCover() } else { pickingCover = true }
+                    }.accessibilityIdentifier("player-saves-cover")
                 }
+                Text(verbatim: "封面上传后返回主页即显示；电视桌面图标 / TopShelf 在安装包里，要换需手机换封面后重新导出覆盖安装（存档保留）。")
+                    .font(Theme.body(TVLayout.size(12, tv: 18))).foregroundStyle(Theme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
                 if !message.isEmpty { Text(message).font(Theme.body(12)).foregroundStyle(Theme.muted) }
                 if snaps.isEmpty {
                     Text("Aucune copie.").font(Theme.body(13)).foregroundStyle(Theme.dim).padding(.top, 8)
@@ -82,6 +92,17 @@ struct PlayerSavesSheet: View {
                 }.padding(Theme.inset)
             } else {
                 ShareSheet(url: url)
+            }
+        }
+        .safeFileImporter(isPresented: $pickingCover, allowedContentTypes: [.image]) { result in
+            if case .success(let url) = result {
+                let scoped = url.startAccessingSecurityScopedResource()
+                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                if let data = try? Data(contentsOf: url), CoverUpload.write(data, titleID: id) {
+                    message = "封面已更新，返回主页即显示。"
+                } else {
+                    message = "这张图片读不出来，换一张 .jpg / .png 试试。"
+                }
             }
         }
         .alert("Restaurer cette sauvegarde ?", isPresented: Binding(get: { restoring != nil }, set: { if !$0 { restoring = nil } }), presenting: restoring) { snap in
