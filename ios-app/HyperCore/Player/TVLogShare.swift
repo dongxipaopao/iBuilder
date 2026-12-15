@@ -19,11 +19,13 @@ final class TVLogShareModel: ObservableObject {
 
     private var server: TVLogShareServer?
     private var zipURL: URL?
+    private var deleteOnStop = true
     private var active = false
 
     func start(gameName: String) {
         guard !active else { return }
         active = true
+        deleteOnStop = true
         LaunchBreadcrumb.mark("logshare-open")
         Task.detached(priority: .userInitiated) { [weak self] in
             let zip = PlayerLogs.zip(name: gameName)
@@ -33,6 +35,23 @@ final class TVLogShareModel: ObservableObject {
                     self.errorText = String(localized: "Il n'y a pas encore de log.")
                     return
                 }
+                self.serve(zip, downloadName: "logs.zip", pageTitle: "游戏日志",
+                           buttonText: "下载日志", note: "下载后把这个 zip 发给 Muse 即可。电视上关掉这一页后链接失效。")
+            }
+        }
+    }
+
+    /// Serve an already-written file (a save zip): same QR page, the file
+    /// itself stays where it was exported when the page closes.
+    func start(file: URL) {
+        guard !active else { return }
+        active = true
+        deleteOnStop = false
+        serve(file, downloadName: "save.zip", pageTitle: "游戏存档",
+              buttonText: "下载存档", note: "下载后在手机 iBuilder 的游戏页「存档」区点「导入存档」选这个 zip 即可。电视上关掉这一页后链接失效。")
+    }
+
+    private func serve(_ zip: URL, downloadName: String, pageTitle: String, buttonText: String, note: String) {
                 self.zipURL = zip
                 let bytes = (try? FileManager.default.attributesOfItem(atPath: zip.path)[.size] as? NSNumber)??.int64Value ?? 0
                 self.fileLine = "\(zip.lastPathComponent) · \(byteText(bytes))"
@@ -41,7 +60,8 @@ final class TVLogShareModel: ObservableObject {
                     return
                 }
                 let token = String(UUID().uuidString.replacingOccurrences(of: "-", with: "").prefix(10)).lowercased()
-                let server = TVLogShareServer(file: zip, token: token)
+                let server = TVLogShareServer(file: zip, token: token, downloadName: downloadName,
+                                              pageTitle: pageTitle, buttonText: buttonText, note: note)
                 server.onListening = { [weak self] port in
                     guard let self, self.active else { return }
                     self.urlString = "http://\(ip):\(port)/\(token)/"
@@ -58,8 +78,6 @@ final class TVLogShareModel: ObservableObject {
                 }
                 self.server = server
                 server.start()
-            }
-        }
     }
 
     func stop() {
@@ -68,7 +86,7 @@ final class TVLogShareModel: ObservableObject {
         server = nil
         urlString = nil
         addressLine = nil
-        if let zipURL { try? FileManager.default.removeItem(at: zipURL) }
+        if deleteOnStop, let zipURL { try? FileManager.default.removeItem(at: zipURL) }
         zipURL = nil
     }
 }
@@ -82,14 +100,23 @@ final class TVLogShareServer: @unchecked Sendable {
 
     private let file: URL
     private let token: String
+    private let downloadName: String
+    private let pageTitle: String
+    private let buttonText: String
+    private let note: String
     private let ioQueue = DispatchQueue(label: "dev.ibuildernx.tvlog-share", qos: .userInitiated)
     private let lock = NSLock()
     private var listener: NWListener?
     private var connections: [UUID: NWConnection] = [:]
 
-    init(file: URL, token: String) {
+    init(file: URL, token: String, downloadName: String = "logs.zip",
+         pageTitle: String = "游戏日志", buttonText: String = "下载日志", note: String = "") {
         self.file = file
         self.token = token
+        self.downloadName = downloadName
+        self.pageTitle = pageTitle
+        self.buttonText = buttonText
+        self.note = note
     }
 
     private func locked<T>(_ body: () -> T) -> T { lock.lock(); defer { lock.unlock() }; return body() }
@@ -164,10 +191,11 @@ final class TVLogShareServer: @unchecked Sendable {
         let path = String(parts[1]).split(separator: "?", maxSplits: 1).first.map(String.init) ?? String(parts[1])
         switch path {
         case "/\(token)/", "/\(token)":
-            let page = Self.page(fileName: file.lastPathComponent)
+            let page = Self.page(fileName: file.lastPathComponent, title: pageTitle,
+                                 downloadName: downloadName, buttonText: buttonText, note: note)
             await respond(connection, status: 200, reason: "OK",
                           contentType: "text/html; charset=utf-8", body: Data(page.utf8))
-        case "/\(token)/logs.zip":
+        case "/\(token)/\(downloadName)":
             await sendFile(connection)
         default:
             await respond(connection, status: 404, reason: "Not Found",
@@ -231,14 +259,14 @@ final class TVLogShareServer: @unchecked Sendable {
         }
     }
 
-    private static func page(fileName: String) -> String {
+    private static func page(fileName: String, title: String, downloadName: String, buttonText: String, note: String) -> String {
         """
         <!DOCTYPE html>
         <html lang="zh">
         <head>
         <meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1">
-        <title>下载游戏日志</title>
+        <title>下载\(title)</title>
         <style>
         body { font-family: -apple-system, system-ui, sans-serif; margin: 32px 24px; background: #101014; color: #f2f2f7; text-align: center; }
         h1 { font-size: 22px; }
@@ -247,10 +275,10 @@ final class TVLogShareServer: @unchecked Sendable {
         </style>
         </head>
         <body>
-        <h1>游戏日志</h1>
+        <h1>\(title)</h1>
         <p>\(fileName)</p>
-        <a class="btn" href="logs.zip" download>下载日志</a>
-        <p>下载后把这个 zip 发给 Muse 即可。电视上关掉这一页后链接失效。</p>
+        <a class="btn" href="\(downloadName)" download>\(buttonText)</a>
+        <p>\(note)</p>
         </body>
         </html>
         """
@@ -336,5 +364,82 @@ private struct TVLogShareButtonChrome: ViewModifier {
         content
             .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Theme.raised))
             .foregroundStyle(Theme.text)
+    }
+}
+
+
+/// « 分享存档 » on a tvOS player: no share sheet there, and the exported
+/// zip's sandbox path is useless to read off the TV -- so the save is
+/// served over the LAN behind a QR code, like the logs.
+struct TVSaveShareView: View {
+    let file: URL
+    let onClose: () -> Void
+
+    @StateObject private var model = TVLogShareModel()
+    @State private var qrImage: UIImage?
+
+    var body: some View {
+        ZStack {
+            Theme.ambient
+            VStack(spacing: 22) {
+                Label { Text(verbatim: "分享存档") } icon: { Image(systemName: "qrcode.viewfinder") }
+                    .font(Theme.display(38, .bold))
+                    .foregroundStyle(Theme.text)
+                Text(verbatim: "用手机扫码下载存档 zip。手机和电视要在同一个 Wi-Fi。")
+                    .font(Theme.body(22))
+                    .foregroundStyle(Theme.muted)
+                    .multilineTextAlignment(.center)
+                if let url = model.urlString, let qr = qrImage {
+                    Image(uiImage: qr)
+                        .interpolation(.none)
+                        .resizable()
+                        .frame(width: 320, height: 320)
+                        .padding(16)
+                        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(.white))
+                    Text(verbatim: url)
+                        .font(Theme.body(22, .medium))
+                        .foregroundStyle(Theme.accent)
+                    if let address = model.addressLine {
+                        Text(verbatim: address)
+                            .font(.system(size: 20, design: .monospaced))
+                            .foregroundStyle(Theme.muted)
+                    }
+                } else if let error = model.errorText {
+                    Text(verbatim: error)
+                        .font(Theme.body(22))
+                        .foregroundStyle(Theme.error)
+                        .multilineTextAlignment(.center)
+                } else {
+                    Text(verbatim: "正在准备存档…")
+                        .font(Theme.body(22))
+                        .foregroundStyle(Theme.muted)
+                }
+                if let fileLine = model.fileLine {
+                    Text(verbatim: fileLine)
+                        .font(Theme.body(20))
+                        .foregroundStyle(Theme.muted)
+                }
+                if model.downloads > 0 {
+                    Text(verbatim: "已下载 \(model.downloads) 次")
+                        .font(Theme.body(20, .semibold))
+                        .foregroundStyle(Theme.ok)
+                }
+                Button { onClose() } label: {
+                    Text(verbatim: "关闭")
+                        .font(Theme.body(22, .semibold))
+                        .padding(.horizontal, 34)
+                        .padding(.vertical, 14)
+                }
+                .tvPlayerButtonStyle(cornerRadius: 999)
+                .modifier(TVLogShareButtonChrome())
+            }
+            .padding(48)
+            .frame(maxWidth: 1100)
+        }
+        .onAppear { model.start(file: file) }
+        .onDisappear { model.stop() }
+        .onChange(of: model.urlString) { _, newURL in
+            qrImage = newURL.flatMap { TVRomfsQRCode.image(for: $0, size: 320) }
+        }
     }
 }
