@@ -280,7 +280,9 @@ final class TVRomfsDropzoneServer: @unchecked Sendable {
             return
         }
         let filename = (decoded as NSString).lastPathComponent
-        guard config.extensions.contains((filename as NSString).pathExtension.lowercased()) else {
+        // a save is a .zip or one raw save file of any extension (0.3.42)
+        let earlyKind = headers["x-kind"]?.lowercased() ?? "romfs"
+        guard earlyKind == "save" || config.extensions.contains((filename as NSString).pathExtension.lowercased()) else {
             await respond(connection, status: 400, reason: "Bad Request",
                     contentType: "text/plain; charset=utf-8", body: Data(config.refusedText.utf8))
             emit { self.onUploadRejected?(self.config.refusedText) }
@@ -489,6 +491,11 @@ final class TVRomfsDropzoneServer: @unchecked Sendable {
         var pick = document.getElementById('pick');
         var busy = false;
         pick.addEventListener('click', function() { fileInput.click(); });
+        var kindSel = document.getElementById('kind');
+        if (kindSel) {
+          var updAccept = function() { fileInput.accept = kindSel.value === 'save' ? '' : '__ACCEPT__'; };
+          kindSel.addEventListener('change', updAccept); updAccept();
+        }
         fileInput.addEventListener('change', function() {
           if (fileInput.files.length > 0) { startUpload(fileInput.files[0]); }
         });
@@ -504,7 +511,8 @@ final class TVRomfsDropzoneServer: @unchecked Sendable {
         function startUpload(file) {
           if (busy) { return; }
           var exts = [__EXTS__];
-          if (!exts.some(function(e) { return file.name.toLowerCase().endsWith(e); })) {
+          var kindNow = document.getElementById('kind');
+          if (!(kindNow && kindNow.value === 'save') && !exts.some(function(e) { return file.name.toLowerCase().endsWith(e); })) {
             statusEl.textContent = '__REFUSED__';
             return;
           }
