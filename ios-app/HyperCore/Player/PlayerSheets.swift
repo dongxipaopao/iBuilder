@@ -106,7 +106,7 @@ struct PlayerSavesSheet: View {
                 }
             }
         }
-        .alert("还原这份存档？"), isPresented: Binding(get: { restoring != nil }, set: { if !$0 { restoring = nil } }), presenting: restoring) { snap in
+        .alert("还原这份存档？", isPresented: Binding(get: { restoring != nil }, set: { if !$0 { restoring = nil } }), presenting: restoring) { snap in
             Button("还原") { message = Saves.restore(snap).message; reload() }
             Button("取消", role: .cancel) {}
         } message: { _ in Text("Elle remplace la sauvegarde actuelle ; l'état actuel est d'abord conservé (« avant-restauration »).") }
