@@ -48,6 +48,7 @@ struct PlayerSavesSheet: View {
                         if let onUploadCover { onUploadCover() } else { pickingCover = true }
                     }.accessibilityIdentifier("player-saves-cover")
                 }
+                CoverLibraryStrip(titleID: id) { message = "封面已更换，返回主页即显示。" }
                 Text(verbatim: "封面上传后返回主页即显示；电视桌面图标 / TopShelf 在安装包里，要换需手机换封面后重新导出覆盖安装（存档保留）。")
                     .font(Theme.body(TVLayout.size(12, tv: 18))).foregroundStyle(Theme.muted)
                     .fixedSize(horizontal: false, vertical: true)
