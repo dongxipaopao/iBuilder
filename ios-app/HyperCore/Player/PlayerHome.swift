@@ -16,6 +16,9 @@ struct PlayerRoot: View {
     @State private var playing: GameEntry?
     @State private var lastPlayed: GameEntry?
     @State private var intentionalExit = false
+    /// The Siri Remote's back button was pressed in game: go home on purpose and
+    /// stay there (engine keeps running, « 继续游戏 » resumes). Not a quit.
+    @State private var remoteBackHome = false
     /// The export's shader library (« Sans les shaders »): the game does not start without it.
     @StateObject private var shaderPack = PlayerShaderPack()
 
@@ -70,15 +73,28 @@ struct PlayerRoot: View {
                     }
                 }
             }
+            .onReceive(NotificationCenter.default.publisher(for: Notification.Name("GameAppRemoteBackToHome"))) { _ in
+                // Siri Remote back in game (GameScreen tells it apart from a pad's
+                // B/Menu, which are game buttons): home on purpose, no quit ask,
+                // engine stays alive. Dismissing here too covers the states where
+                // the system does not dismiss the cover itself.
+                guard DeviceCompat.isTV, playing != nil else { return }
+                remoteBackHome = true
+                RunJournal.app("remote back in game; staying on player home, engine running")
+                playing = nil
+            }
             .onChange(of: playing?.id) { _, id in
-                if id != nil { intentionalExit = false; return }
-                // Belt and braces on TV: if a system back press still dismisses
-                // the cover under a running engine (B is a game button, never
-                // back), put the player straight back -- resume, no reboot.
-                guard DeviceCompat.isTV, chain.running, !intentionalExit, let game = lastPlayed else { return }
+                if id != nil { intentionalExit = false; remoteBackHome = false; return }
+                // Belt and braces on TV: if a pad's B/Menu still dismisses the
+                // cover under a running engine (B is a game button, never back),
+                // put the player straight back -- resume, no reboot. The remote's
+                // own back button is intentional (remoteBackHome) and stays home;
+                // the flag is re-checked after the delay in case the dismiss
+                // landed a beat before the remote-back notice.
+                guard DeviceCompat.isTV, chain.running, !intentionalExit, !remoteBackHome, let game = lastPlayed else { return }
                 RunJournal.app("play cover dismissed by system under running engine; re-presenting")
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
-                    if playing == nil, chain.running, !intentionalExit { playing = game }
+                    if playing == nil, chain.running, !intentionalExit, !remoteBackHome { playing = game }
                 }
             }
             .modifier(HeatAlert())
@@ -87,6 +103,7 @@ struct PlayerRoot: View {
     private func start(_ game: GameEntry) {
         lastPlayed = game
         intentionalExit = false
+        remoteBackHome = false
         LaunchBreadcrumb.markPlay("play-tap")
         if chain.running { playing = game; return }   // resume the running game, no reboot
         func blocked(_ stage: String, _ why: String) {
