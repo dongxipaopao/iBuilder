@@ -1067,6 +1067,10 @@ struct GameSheet: View {
                     HStack(spacing: 12) { shareSaveAction(palette.bright); coverSaveAction(palette.bright); remoteSaveAction(palette.bright) }
                 }
             }
+            CoverLibraryStrip(titleID: id) {
+                library.refresh()
+                feedback = ("封面已更换。", true)
+            }
             if snaps.isEmpty {
                 Text("Aucune copie. Une copie se fait toute seule avant chaque partie, et au lancement suivant si la sauvegarde a changé ; la frise garde tout sur 24 h, puis une copie par jour pendant 2 semaines, puis une par semaine.").font(Theme.body(12)).foregroundStyle(Theme.muted)
             }
