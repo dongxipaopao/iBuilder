@@ -1021,19 +1021,19 @@ struct GameSheet: View {
     @ViewBuilder private func remoteSaveAction(_ accentColor: Color) -> some View {
         if isBuilt && !id.isEmpty && !UploadStore.shared.targets.isEmpty {
             Button { openRemoteBackups() } label: {
-                Text("Depuis la NAS").font(Theme.body(13, .semibold)).foregroundStyle(chain.running ? Theme.dim : accentColor)
+                Text(verbatim: "从 NAS 还原").font(Theme.body(13, .semibold)).foregroundStyle(chain.running ? Theme.dim : accentColor)
             }.buttonStyle(.plain).disabled(chain.running)
         }
     }
     private func saveTimelineAction() -> some View { SaveTimelineButton(titleID: id, gameName: item.name) { reload() } }
     private func shareSaveAction(_ accentColor: Color) -> some View {
         Button { shareLiveSave() } label: {
-            Text("Partager").font(Theme.body(13, .semibold)).foregroundStyle(accentColor)
+            Text(verbatim: "分享存档").font(Theme.body(13, .semibold)).foregroundStyle(accentColor)
         }.buttonStyle(.plain).disabled(id.isEmpty)
     }
     private func importSaveAction(_ accentColor: Color) -> some View {
         Button { pickingSaveImport = true } label: {
-            Text("Importer").font(Theme.body(13, .semibold)).foregroundStyle(chain.running ? Theme.dim : accentColor)
+            Text(verbatim: "导入存档").font(Theme.body(13, .semibold)).foregroundStyle(chain.running ? Theme.dim : accentColor)
         }.buttonStyle(.plain).disabled(id.isEmpty || chain.running)
     }
     private func coverSaveAction(_ accentColor: Color) -> some View {
@@ -1044,7 +1044,7 @@ struct GameSheet: View {
     }
     private func copySaveAction(_ accentColor: Color) -> some View {
         Button { copySave() } label: {
-            Text("Faire une copie").font(Theme.body(13, .semibold)).foregroundStyle(accentColor)
+            Text(verbatim: "做副本").font(Theme.body(13, .semibold)).foregroundStyle(accentColor)
         }.buttonStyle(.plain).disabled(id.isEmpty)
     }
 
@@ -1053,20 +1053,23 @@ struct GameSheet: View {
             // four actions do not fit beside the title on a 375–393 pt iPhone: the title goes above them, then they split in two rows
             ViewThatFits(in: .horizontal) {
                 HStack {
-                    SectionLabel(title: "Sauvegardes")
+                    SectionLabel(title: "存档")
                     Spacer()
                     HStack(spacing: 12) { remoteSaveAction(palette.bright); saveTimelineAction(); shareSaveAction(palette.bright); importSaveAction(palette.bright); coverSaveAction(palette.bright); copySaveAction(palette.bright) }
                 }
                 VStack(alignment: .leading, spacing: 8) {
-                    SectionLabel(title: "Sauvegardes")
+                    SectionLabel(title: "存档")
                     HStack(spacing: 12) { remoteSaveAction(palette.bright); saveTimelineAction(); shareSaveAction(palette.bright); importSaveAction(palette.bright); coverSaveAction(palette.bright); copySaveAction(palette.bright) }
                 }
                 VStack(alignment: .leading, spacing: 8) {
-                    SectionLabel(title: "Sauvegardes")
+                    SectionLabel(title: "存档")
                     HStack(spacing: 12) { saveTimelineAction(); importSaveAction(palette.bright); copySaveAction(palette.bright) }
                     HStack(spacing: 12) { shareSaveAction(palette.bright); coverSaveAction(palette.bright); remoteSaveAction(palette.bright) }
                 }
             }
+            Text(verbatim: "导入存档可选 .zip、文件夹，或单个存档文件（如 MUD64.8），不用先压缩；导入前自动备份原存档。")
+                .font(Theme.body(12)).foregroundStyle(Theme.muted)
+                .fixedSize(horizontal: false, vertical: true)
             CoverLibraryStrip(titleID: id) {
                 library.refresh()
                 feedback = ("封面已更换。", true)
