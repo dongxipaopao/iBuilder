@@ -42,6 +42,15 @@ struct HyperCoreApp: App {
     init() { Self.performLaunchInit() }
 
     static func performLaunchInit() {
+        // Chinese by default (0.3.41): the French source strings showed through
+        // wherever the device/app language resolved to fr. One-time migration
+        // to zh-Hans; a later manual choice in Settings sticks.
+        let defaults = UserDefaults.standard
+        if !defaults.bool(forKey: "ChineseDefaultApplied0341") {
+            defaults.set(true, forKey: "ChineseDefaultApplied0341")
+            defaults.set("zh-Hans", forKey: AppLanguageLogic.choiceKey)
+            defaults.set(["zh-Hans"], forKey: AppLanguageLogic.defaultsKey)
+        }
         // Before anything overwrites the breadcrumb: the stage the PREVIOUS launch died at.
         LaunchBreadcrumb.capturePrevious()
         // The C shim and the Rust core must read the same documents root the Swift
@@ -141,6 +150,7 @@ struct HyperCoreApp: App {
     static func makeWindowGroup(library: LibraryStore) -> some Scene {
         WindowGroup {
             RootView()
+                .environment(\.locale, Locale(identifier: AppLanguageLogic.choice(UserDefaults.standard.string(forKey: AppLanguageLogic.choiceKey)) ?? "zh-Hans"))
                 .environmentObject(library)
                 .preferredColorScheme(.dark)
                 .font(Theme.body(15))
