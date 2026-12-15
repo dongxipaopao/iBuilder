@@ -25,6 +25,8 @@ struct ModsSheet: View {
     @State private var buildIDs: [String] = []
     @State private var cheatNotes: [String: ModsReportLogic.Cheats] = [:]
     @State private var conflictNotes: [String: [ModsReportLogic.Conflict]] = [:]
+    /// A picked zip that held no mod: kept (a temp copy) so the alert can offer importing it as a save instead (0.3.42).
+    @State private var pendingSave: URL?
 
     var body: some View {
         ZStack(alignment: .bottom) {
@@ -70,7 +72,20 @@ struct ModsSheet: View {
             if case .success(let url) = result { run(url) }
         }
         .alert(report?.title ?? "", isPresented: Binding(get: { report != nil }, set: { if !$0 { report = nil } })) {
-            Button("OK") { report = nil }
+            if let pendingSave {
+                Button("作为存档导入") {
+                    let r = JKSV.importBackup(from: pendingSave, titleID: titleId, gameName: name)
+                    try? FileManager.default.removeItem(at: pendingSave.deletingLastPathComponent())
+                    self.pendingSave = nil
+                    report = (r.ok ? "存档已导入" : "存档导入失败", r.message)
+                    reload()
+                }
+            }
+            Button("好") {
+                if let pendingSave { try? FileManager.default.removeItem(at: pendingSave.deletingLastPathComponent()) }
+                pendingSave = nil
+                report = nil
+            }
         } message: { Text(report?.text ?? "") }
         .alert("Supprimer \(deleting?.name ?? "") ?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } })) {
             Button("Supprimer", role: .destructive) {
@@ -328,7 +343,15 @@ struct ModsSheet: View {
             }
             let outcome: Result<Mods.Report, Mods.ImportError> =
                 failure.map { .failure(Mods.ImportError(message: "\(url.lastPathComponent) : \($0)")) } ?? Mods.importFrom(path: path, titleId: tid)
-            if let scratch { try? fm.removeItem(at: scratch) }
+            // A zip with no mod in it is very often a save zip picked in the wrong
+            // place: keep the copy so the alert can import it as a save (0.3.42).
+            var saveCandidate: URL?
+            if case .failure(let e) = outcome, !isDir, scratch != nil,
+               e.message.contains("n'est un mod") {
+                saveCandidate = URL(fileURLWithPath: path)
+            } else if let scratch {
+                try? fm.removeItem(at: scratch)
+            }
             await MainActor.run {
                 importing = false
                 switch outcome {
@@ -340,7 +363,12 @@ struct ModsSheet: View {
                     report = (String(localized: "Ajouté"), kept + r.notes.map { "\n• " + $0 }.joined())
                 case .failure(let e):
                     RunJournal.app("mods : \(url.lastPathComponent) non ajouté : \(e.message)")
-                    report = (String(localized: "Non ajouté"), e.message)
+                    if let saveCandidate {
+                        pendingSave = saveCandidate
+                        report = ("未添加", "这个文件里没有这个游戏的 Mod / 金手指。如果它其实是存档，点「作为存档导入」即可（导入前自动备份原存档）；存档也可以在游戏页「存档」区点「导入存档」，单个存档文件不用先压缩。")
+                    } else {
+                        report = ("未添加", e.message)
+                    }
                 }
                 reload()
             }
