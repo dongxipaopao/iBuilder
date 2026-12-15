@@ -1,7 +1,8 @@
 import Foundation
 import SwiftUI
+import UIKit
 
-/// Late import on an exported tvOS player: save / cheats / DLC / prod.keys, after the game is already
+/// Late import on an exported tvOS player: save / cheats / DLC / prod.keys / cover, after the game is already
 /// installed on the TV. The phone scans the QR code, picks the kind and the file, and the upload lands
 /// through the same dropzone server as RomFS.img. Everything applies at the next game launch (the game
 /// is not running while this page is up); nothing already installed is touched beyond the imported kind:
@@ -63,17 +64,18 @@ final class TVLateImportModel: ObservableObject {
         }
         localIP = ip
         var config = TVRomfsDropzoneServer.Config()
-        config.extensions = ["zip", "txt", "nsp", "xci", "nsz", "xcz", "keys"]
-        config.title = "导入存档 / 金手指 / DLC"
-        config.blurb = "先选类型，再选文件。导入完成后重启游戏即生效。存档选 JKSV 的 .zip；金手指选 .zip 或 <build id>.txt；DLC 选 .nsp/.xci；prod.keys 选 prod.keys。"
+        config.extensions = ["zip", "txt", "nsp", "xci", "nsz", "xcz", "keys", "jpg", "jpeg", "png", "webp", "heic", "heif"]
+        config.title = "导入存档 / 金手指 / DLC / 封面"
+        config.blurb = "先选类型，再选文件。导入完成后重启游戏即生效（封面返回主页即显示）。存档选 JKSV 的 .zip；金手指选 .zip 或 <build id>.txt；DLC 选 .nsp/.xci；prod.keys 选 prod.keys；封面选 .jpg/.png 图片，建议高清宽图。"
         config.button = "选择文件"
         config.kindOptions = [
             ("save", "存档（JKSV .zip）"),
             ("cheat", "金手指（.zip 或 .txt）"),
             ("dlc", "DLC（.nsp / .xci）"),
             ("keys", "prod.keys"),
+            ("cover", "封面（.jpg / .png 图片）"),
         ]
-        config.refusedText = "只接受 .zip / .txt / .nsp / .xci / .nsz / .xcz / prod.keys。"
+        config.refusedText = "只接受 .zip / .txt / .nsp / .xci / .nsz / .xcz / prod.keys / .jpg / .png 封面图片。"
         let server = TVRomfsDropzoneServer(stagingFile: Self.stagingURL, config: config)
         server.acceptCheck = { [weak self] size in
             guard let self else { return nil }
@@ -208,6 +210,17 @@ final class TVLateImportModel: ObservableObject {
             } catch {
                 return (false, error.localizedDescription)
             }
+        case "cover":
+            guard ["jpg", "jpeg", "png", "webp", "heic", "heif"].contains(ext) else {
+                return (false, "封面请选 .jpg / .png 图片。")
+            }
+            guard let data = try? Data(contentsOf: file), !data.isEmpty else {
+                return (false, "封面文件读不到。")
+            }
+            guard data.count <= 64 * 1024 * 1024 else { return (false, "封面图片太大了（上限 64 MB）。") }
+            return CoverUpload.write(data, titleID: game.id)
+                ? (true, "封面已更新，返回游戏主页即显示。电视桌面图标 / TopShelf 是安装包里的图片，运行时改不了；要换它需在手机换封面后重新导出、覆盖安装（存档和 RomFS 保留）。")
+                : (false, "这张图片读不出来，换一张 .jpg / .png 试试。")
         default:
             return (false, "未知导入类型：\(kind)")
         }
@@ -248,7 +261,7 @@ struct TVLateImportView: View {
                             .font(Theme.display(40))
                             .foregroundStyle(Theme.text)
                             .lineLimit(1)
-                        Text(verbatim: "导入存档 / 金手指 / DLC")
+                        Text(verbatim: "导入存档 / 金手指 / DLC / 封面")
                             .font(Theme.body(22, .semibold))
                             .foregroundStyle(Theme.text)
                         Text(verbatim: "手机扫码，先选类型再选文件。导入一次，重启游戏即生效；不影响已安装的游戏和其它内容。")
@@ -306,5 +319,34 @@ struct TVLateImportView: View {
         .onChange(of: model.urlString) { _, newURL in
             qrImage = newURL.flatMap { TVRomfsQRCode.image(for: $0, size: 260) }
         }
+    }
+}
+
+/// Writing a user-chosen cover, shared by the phone cover chooser, the installed
+/// player's saves panel and the TV QR import: aspect preserved, longest side
+/// capped at 2560, JPEG 0.92, `games/<id>/cover.jpg`. The library and the
+/// exported player's home both prefer `cover.jpg`, so it shows at once there;
+/// the tvOS home-screen icon / Top Shelf live in the signed bundle
+/// (Assets.car) and only change on a re-export + overwrite install.
+enum CoverUpload {
+    @discardableResult
+    static func write(_ data: Data, titleID: String) -> Bool {
+        guard !titleID.isEmpty, let img = UIImage(data: data),
+              img.size.width > 0, img.size.height > 0 else { return false }
+        let fmt = UIGraphicsImageRendererFormat(); fmt.scale = 1
+        let longest = max(img.size.width, img.size.height)
+        let scale = longest > 2560 ? 2560 / longest : 1
+        let size = CGSize(width: max(1, (img.size.width * scale).rounded()),
+                          height: max(1, (img.size.height * scale).rounded()))
+        let out = UIGraphicsImageRenderer(size: size, format: fmt).image { _ in
+            img.draw(in: CGRect(origin: .zero, size: size))
+        }
+        guard let jpeg = out.jpegData(compressionQuality: 0.92) else { return false }
+        let dir = Engine.gameDir(titleID)
+        do {
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            try jpeg.write(to: dir.appendingPathComponent("cover.jpg"), options: .atomic)
+            return true
+        } catch { return false }
     }
 }
