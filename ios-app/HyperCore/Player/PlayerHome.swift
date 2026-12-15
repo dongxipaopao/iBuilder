@@ -246,7 +246,7 @@ struct PlayerHome: View {
 
                         VStack(spacing: 8) {
                             Button { play(game) } label: {
-                                Label(chain.running ? "继续游戏" : "Jouer", systemImage: "play.fill")
+                                Label(chain.running ? "继续游戏" : "开始游戏", systemImage: "play.fill")
                                     .font(Theme.display(TVLayout.size(19, tv: 32), .bold))
                                     .foregroundStyle(canPlay ? palette.onPrimary : Theme.dim)
                                     .frame(maxWidth: .infinity)
@@ -270,9 +270,9 @@ struct PlayerHome: View {
                         }
 
                         HStack(spacing: TVLayout.size(10, tv: 24)) {
-                            glassTile("Sauvegardes", symbol: "clock.arrow.circlepath", line: Text(copiesLine), id: "player-saves") { panel = .saves }
-                            glassTile("Réglages", symbol: "slider.horizontal.3", line: Text(settingsLine), id: "player-settings") { panel = .settings }
-                            glassTile("Diagnostic", symbol: "waveform.path.ecg", line: Text("Moteur & espace"), id: "player-diagnostics") { LaunchBreadcrumb.noteHistory("diag-tap"); panel = .diagnostics }
+                            glassTile("存档", symbol: "clock.arrow.circlepath", line: Text(copiesLine), id: "player-saves") { panel = .saves }
+                            glassTile("设置", symbol: "slider.horizontal.3", line: Text(settingsLine), id: "player-settings") { panel = .settings }
+                            glassTile("诊断", symbol: "waveform.path.ecg", line: Text(verbatim: "引擎与空间"), id: "player-diagnostics") { LaunchBreadcrumb.noteHistory("diag-tap"); panel = .diagnostics }
                         }
 
                         if hasGuide {
@@ -312,7 +312,7 @@ struct PlayerHome: View {
                         Button { shareLogs(game) } label: {
                             HStack(spacing: 6) {
                                 Image(systemName: "doc.text")
-                                Text("Partager les logs")
+                                Text(verbatim: "分享日志")
                             }
                             .font(Theme.body(TVLayout.size(12, tv: 20), .semibold))
                             .foregroundStyle(Theme.muted)
@@ -327,7 +327,7 @@ struct PlayerHome: View {
                         if let logsMessage {
                             Text(logsMessage).font(Theme.body(12)).foregroundStyle(Theme.muted).multilineTextAlignment(.center)
                         }
-                        Text("Fait avec iBuilderNX").font(Theme.body(12)).foregroundStyle(Theme.dim).padding(.top, 4)
+                        Text(verbatim: "由 iBuilderNX 制作").font(Theme.body(12)).foregroundStyle(Theme.dim).padding(.top, 4)
                     }
                     .padding(.horizontal, TVLayout.horizontalInset)
                     .padding(.bottom, TVLayout.size(28, tv: 56))
