@@ -296,7 +296,7 @@ struct PlayerHome: View {
                             Button { showTVLateImport = true } label: {
                                 HStack(spacing: 6) {
                                     Image(systemName: "square.and.arrow.down")
-                                    Text(verbatim: "导入存档 / 金手指 / DLC")
+                                    Text(verbatim: "导入存档 / 金手指 / DLC / 封面")
                                 }
                                 .font(Theme.body(TVLayout.size(12, tv: 20), .semibold))
                                 .foregroundStyle(Theme.muted)
@@ -367,7 +367,11 @@ struct PlayerHome: View {
         }
         .tvPlayerPanel(item: $panel, onDismiss: refresh) { p in
             switch p {
-            case .saves: PlayerSavesSheet(game: game)
+            case .saves: PlayerSavesSheet(game: game, onUploadCover: ExportedGame.isTVPlayer ? {
+                    panel = nil
+                    // let the panel finish closing before the QR page presents
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { showTVLateImport = true }
+                } : nil)
             case .settings: PlayerSettingsSheet(game: game)
             case .diagnostics: PlayerDiagnosticsSheet(game: game).environmentObject(chain)
             }
