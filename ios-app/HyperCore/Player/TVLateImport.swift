@@ -451,10 +451,10 @@ struct CoverLibraryStrip: View {
             if !files.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
                     Text(verbatim: "封面库（\(files.count) 张，点按更换，长按删除）")
-                        .font(Theme.body(TVLayout.size(12, tv: 18), .semibold))
+                        .font(Theme.body(TVLayout.size(13, tv: 23), .semibold))
                         .foregroundStyle(Theme.muted)
                     ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 12) {
+                        HStack(spacing: TVLayout.size(12, tv: 24)) {
                             ForEach(files, id: \.path) { file in
                                 let isCurrent = file.lastPathComponent == current
                                 Button {
@@ -480,11 +480,11 @@ struct CoverLibraryStrip: View {
                                                 .padding(6)
                                         }
                                     }
-                                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                                    .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                    .clipShape(RoundedRectangle(cornerRadius: TVLayout.size(10, tv: 16), style: .continuous))
+                                    .overlay(RoundedRectangle(cornerRadius: TVLayout.size(10, tv: 16), style: .continuous)
                                         .strokeBorder(isCurrent ? Theme.accent : Theme.line, lineWidth: isCurrent ? 3 : 1))
                                 }
-                                .tvPlayerButtonStyle(cornerRadius: 10)
+                                .tvPlayerButtonStyle(cornerRadius: TVLayout.size(10, tv: 16))
                                 .contextMenu {
                                     Button(role: .destructive) {
                                         CoverLibrary.delete(file, titleID: titleID)
@@ -497,7 +497,8 @@ struct CoverLibraryStrip: View {
                                 .accessibilityLabel(isCurrent ? "当前封面，长按删除" : "封面，点按更换，长按删除")
                             }
                         }
-                        .padding(.vertical, 4)
+                        .padding(.vertical, TVLayout.size(6, tv: 16))
+                        .padding(.horizontal, TVLayout.size(2, tv: 8))
                     }
                 }
                 .id(tick)
