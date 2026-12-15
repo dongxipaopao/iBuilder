@@ -650,17 +650,22 @@ final class GameScreenController: GCEventViewController {
         var handled = false
         for press in presses {
             if press.type == .menu {
-                // Menu must not dismiss the cover under a running engine (the game kept
-                // sounding on the home screen and could not be re-entered): ask instead.
                 handled = true
-                // With a physical controller connected its Menu button is Plus in
-                // game (startTVControllers); quitting is L3+R3 then. The remote's
-                // Menu (no controller) asks to quit.
-                // B on a physical controller also arrives as a Menu press on
-                // tvOS: it is a game button, never an exit. Only the Siri
-                // Remote's Menu (no controller connected at all) asks to quit;
-                // with a controller, quitting is L3+R3.
-                if DeviceCompat.isTV, GCController.controllers().isEmpty { askToQuit() }
+                // A pad's B/Menu also arrives as a Menu press on tvOS: those are
+                // game buttons, never back/exit (quitting is L3+R3), and the
+                // cover's bounce-back guard covers a stray dismiss. The Siri
+                // Remote's back button is the intentional way home: tell the
+                // player root so it stays on « 继续游戏 » with the engine alive
+                // instead of bouncing straight back into the game, and do not
+                // ask to quit. Told apart by the pad itself: if an extended
+                // gamepad's B or Menu is physically down, this press is the
+                // pad's; the remote has no extended gamepad.
+                let padButtonDown = GCController.controllers()
+                    .compactMap { $0.extendedGamepad }
+                    .contains { $0.buttonB.isPressed || $0.buttonMenu.isPressed }
+                if DeviceCompat.isTV, !padButtonDown {
+                    NotificationCenter.default.post(name: Notification.Name("GameAppRemoteBackToHome"), object: nil)
+                }
             } else if let bit = Self.remoteBit(press.type) {
                 remoteBits |= bit; handled = true
             }
