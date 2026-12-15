@@ -1021,37 +1021,37 @@ struct GameSheet: View {
     @ViewBuilder private func remoteSaveAction(_ accentColor: Color) -> some View {
         if isBuilt && !id.isEmpty && !UploadStore.shared.targets.isEmpty {
             Button { openRemoteBackups() } label: {
-                Text(verbatim: "从 NAS 还原").font(Theme.body(13, .semibold)).lineLimit(1).minimumScaleFactor(0.85).foregroundStyle(chain.running ? Theme.dim : accentColor)
+                Text(verbatim: "从 NAS 还原").font(Theme.body(15, .semibold)).lineLimit(1).minimumScaleFactor(0.85).foregroundStyle(chain.running ? Theme.dim : accentColor)
             }.buttonStyle(.plain).disabled(chain.running)
         }
     }
     private func saveTimelineAction() -> some View { SaveTimelineButton(titleID: id, gameName: item.name) { reload() } }
     private func shareSaveAction(_ accentColor: Color) -> some View {
         Button { shareLiveSave() } label: {
-            Text(verbatim: "分享存档").font(Theme.body(13, .semibold)).lineLimit(1).minimumScaleFactor(0.85).foregroundStyle(accentColor)
+            Text(verbatim: "分享存档").font(Theme.body(15, .semibold)).lineLimit(1).minimumScaleFactor(0.85).foregroundStyle(accentColor)
         }.buttonStyle(.plain).disabled(id.isEmpty)
     }
     private func importSaveAction(_ accentColor: Color) -> some View {
         Button { pickingSaveImport = true } label: {
-            Text(verbatim: "导入存档").font(Theme.body(13, .semibold)).lineLimit(1).minimumScaleFactor(0.85).foregroundStyle(chain.running ? Theme.dim : accentColor)
+            Text(verbatim: "导入存档").font(Theme.body(15, .semibold)).lineLimit(1).minimumScaleFactor(0.85).foregroundStyle(chain.running ? Theme.dim : accentColor)
         }.buttonStyle(.plain).disabled(id.isEmpty || chain.running)
     }
     private func coverSaveAction(_ accentColor: Color) -> some View {
         Button { dismiss(); shelf.pickingCover = item } label: {
-            Text(verbatim: "上传封面").font(Theme.body(13, .semibold)).lineLimit(1).minimumScaleFactor(0.85).foregroundStyle(accentColor)
+            Text(verbatim: "上传封面").font(Theme.body(15, .semibold)).lineLimit(1).minimumScaleFactor(0.85).foregroundStyle(accentColor)
         }.buttonStyle(.plain).disabled(id.isEmpty)
             .accessibilityIdentifier("game-saves-cover")
     }
     private func copySaveAction(_ accentColor: Color) -> some View {
         Button { copySave() } label: {
-            Text(verbatim: "做副本").font(Theme.body(13, .semibold)).lineLimit(1).minimumScaleFactor(0.85).foregroundStyle(accentColor)
+            Text(verbatim: "做副本").font(Theme.body(15, .semibold)).lineLimit(1).minimumScaleFactor(0.85).foregroundStyle(accentColor)
         }.buttonStyle(.plain).disabled(id.isEmpty)
     }
 
     private func saveActionChip<Content: View>(_ accentColor: Color, @ViewBuilder content: () -> Content) -> some View {
         content()
             .frame(maxWidth: .infinity)
-            .padding(.vertical, 9)
+            .padding(.vertical, 11)
             .background(Capsule().fill(accentColor.opacity(0.14)))
             .contentShape(Capsule())
     }
@@ -1075,7 +1075,7 @@ struct GameSheet: View {
                 }
             }
             Text(verbatim: "导入存档可选 .zip、文件夹，或单个存档文件（如 MUD64.8），不用先压缩；导入前自动备份原存档。")
-                .font(Theme.body(12)).foregroundStyle(Theme.muted)
+                .font(Theme.body(13)).foregroundStyle(Theme.muted)
                 .fixedSize(horizontal: false, vertical: true)
             CoverLibraryStrip(titleID: id) {
                 library.refresh()
@@ -1088,15 +1088,15 @@ struct GameSheet: View {
                 HStack(spacing: 10) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(Self.relativeDateText(s.date))
-                            .font(Theme.body(14, .semibold))
+                            .font(Theme.body(15, .semibold))
                             .foregroundStyle(Theme.text)
                         Text(verbatim: "\(Saves.humanStamp.string(from: s.date)) · \(s.origin.label) · \(byteText(s.bytes))")
-                            .font(Theme.body(11))
+                            .font(Theme.body(12))
                             .foregroundStyle(Theme.muted)
                             .lineLimit(1)
                     }
                     Spacer()
-                    Button("Restaurer") { restoring = s }.font(Theme.body(13, .semibold)).foregroundStyle(palette.bright)
+                    Button("Restaurer") { restoring = s }.font(Theme.body(14, .semibold)).foregroundStyle(palette.bright)
                     Button {
                         let r = Saves.exportArchive(s, gameName: item.name)
                         if let u = r.url { shareURL = u; feedback = (r.message, true) }
