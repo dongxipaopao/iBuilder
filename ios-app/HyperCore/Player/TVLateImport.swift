@@ -342,11 +342,159 @@ enum CoverUpload {
             img.draw(in: CGRect(origin: .zero, size: size))
         }
         guard let jpeg = out.jpegData(compressionQuality: 0.92) else { return false }
-        let dir = Engine.gameDir(titleID)
+        return CoverLibrary.add(jpeg, titleID: titleID)
+    }
+}
+
+/// The cover library (`games/<id>/covers/*.jpg`): every uploaded cover is kept,
+/// `cover.jpg` is the one in use and `.current` names it. Switching copies the
+/// chosen file over `cover.jpg` (the library and the player home read that, so
+/// it shows at once); deleting the one in use falls back to the newest left,
+/// or to the package icon when the library empties. A pre-library `cover.jpg`
+/// is adopted into the library on first listing, never lost.
+enum CoverLibrary {
+    static func dir(_ titleID: String) -> URL {
+        Engine.gameDir(titleID).appendingPathComponent("covers", isDirectory: true)
+    }
+    private static func currentFile(_ titleID: String) -> URL { dir(titleID).appendingPathComponent(".current") }
+
+    static func list(_ titleID: String) -> [URL] {
+        let fm = FileManager.default
+        let d = dir(titleID)
+        var files = ((try? fm.contentsOfDirectory(at: d, includingPropertiesForKeys: [.contentModificationDateKey])) ?? [])
+            .filter { $0.pathExtension.lowercased() == "jpg" }
+        if files.isEmpty {
+            let legacy = Engine.gameDir(titleID).appendingPathComponent("cover.jpg")
+            if let data = fm.contents(atPath: legacy.path), !data.isEmpty, UIImage(data: data) != nil {
+                let adopted = d.appendingPathComponent("cover-adopted.jpg")
+                try? fm.createDirectory(at: d, withIntermediateDirectories: true)
+                if (try? data.write(to: adopted, options: .atomic)) != nil {
+                    try? adopted.lastPathComponent.write(to: currentFile(titleID), atomically: true, encoding: .utf8)
+                    files = [adopted]
+                }
+            }
+        }
+        return files.sorted {
+            let a = (try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+            let b = (try? $1.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+            return a > b
+        }
+    }
+
+    static func currentName(_ titleID: String) -> String? {
+        if let name = try? String(contentsOf: currentFile(titleID), encoding: .utf8),
+           !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return name.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        // no marker yet: infer from cover.jpg's bytes
+        guard let cover = FileManager.default.contents(atPath: Engine.gameDir(titleID).appendingPathComponent("cover.jpg").path)
+        else { return nil }
+        return list(titleID).first { FileManager.default.contents(atPath: $0.path) == cover }?.lastPathComponent
+    }
+
+    @discardableResult
+    static func add(_ jpeg: Data, titleID: String) -> Bool {
+        let fm = FileManager.default
+        let d = dir(titleID)
         do {
-            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-            try jpeg.write(to: dir.appendingPathComponent("cover.jpg"), options: .atomic)
+            try fm.createDirectory(at: d, withIntermediateDirectories: true)
+            _ = list(titleID)   // adopt a pre-library cover before adding, so it stays switchable
+            let name = "cover-\(Int(Date().timeIntervalSince1970 * 1000))-\(UUID().uuidString.prefix(8)).jpg"
+            try jpeg.write(to: d.appendingPathComponent(name), options: .atomic)
+            return select(d.appendingPathComponent(name), titleID: titleID)
+        } catch { return false }
+    }
+
+    @discardableResult
+    static func select(_ file: URL, titleID: String) -> Bool {
+        guard let data = FileManager.default.contents(atPath: file.path), !data.isEmpty else { return false }
+        do {
+            try FileManager.default.createDirectory(at: Engine.gameDir(titleID), withIntermediateDirectories: true)
+            try data.write(to: Engine.gameDir(titleID).appendingPathComponent("cover.jpg"), options: .atomic)
+            try? file.lastPathComponent.write(to: currentFile(titleID), atomically: true, encoding: .utf8)
             return true
         } catch { return false }
+    }
+
+    static func delete(_ file: URL, titleID: String) {
+        let wasCurrent = currentName(titleID) == file.lastPathComponent
+        try? FileManager.default.removeItem(at: file)
+        guard wasCurrent else { return }
+        if let next = list(titleID).first {
+            select(next, titleID: titleID)
+        } else {
+            try? FileManager.default.removeItem(at: Engine.gameDir(titleID).appendingPathComponent("cover.jpg"))
+            try? FileManager.default.removeItem(at: currentFile(titleID))
+        }
+    }
+}
+
+/// Thumbnails of the cover library: tap switches the cover in use at once,
+/// long-press deletes. Used in the phone saves card and the player's saves
+/// panel alike; `onChange` lets the host refresh its cover/feedback.
+struct CoverLibraryStrip: View {
+    let titleID: String
+    var onChange: () -> Void = {}
+    @State private var tick = 0
+
+    var body: some View {
+        let files = CoverLibrary.list(titleID)
+        let current = CoverLibrary.currentName(titleID)
+        return Group {
+            if !files.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(verbatim: "封面库（\(files.count) 张，点按更换，长按删除）")
+                        .font(Theme.body(TVLayout.size(12, tv: 18), .semibold))
+                        .foregroundStyle(Theme.muted)
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 12) {
+                            ForEach(files, id: \.path) { file in
+                                let isCurrent = file.lastPathComponent == current
+                                Button {
+                                    if CoverLibrary.select(file, titleID: titleID) {
+                                        tick += 1
+                                        onChange()
+                                    }
+                                } label: {
+                                    ZStack(alignment: .topTrailing) {
+                                        if let data = FileManager.default.contents(atPath: file.path),
+                                           let img = UIImage(data: data) {
+                                            Image(uiImage: img)
+                                                .resizable()
+                                                .scaledToFill()
+                                                .frame(width: TVLayout.size(128, tv: 220), height: TVLayout.size(72, tv: 124))
+                                                .clipped()
+                                        } else {
+                                            Color.gray.frame(width: TVLayout.size(128, tv: 220), height: TVLayout.size(72, tv: 124))
+                                        }
+                                        if isCurrent {
+                                            Image(systemName: "checkmark.circle.fill")
+                                                .foregroundStyle(.white, Theme.accent)
+                                                .padding(6)
+                                        }
+                                    }
+                                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                    .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                        .strokeBorder(isCurrent ? Theme.accent : Theme.line, lineWidth: isCurrent ? 3 : 1))
+                                }
+                                .tvPlayerButtonStyle(cornerRadius: 10)
+                                .contextMenu {
+                                    Button(role: .destructive) {
+                                        CoverLibrary.delete(file, titleID: titleID)
+                                        tick += 1
+                                        onChange()
+                                    } label: {
+                                        Label("删除这张封面", systemImage: "trash")
+                                    }
+                                }
+                                .accessibilityLabel(isCurrent ? "当前封面，长按删除" : "封面，点按更换，长按删除")
+                            }
+                        }
+                        .padding(.vertical, 4)
+                    }
+                }
+                .id(tick)
+            }
+        }
     }
 }
