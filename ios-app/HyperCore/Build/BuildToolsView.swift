@@ -155,7 +155,7 @@ struct BuildToolsView: View {
                 SectionHeader(title: Text("Chaîne"), caption: Text(verbatim: "ibuilder_run_chain"))
 
                 if choices.isEmpty {
-                    Text("Aucun fichier. Dépose un .nup, .nsp, .xci ou .nsz dans games/ : la chaîne le lit elle-même, et le RomFS d'un .nsp/.xci y reste (DirectArchive).")
+                    Text("Aucun fichier. Dépose un .nup, .nsp, .xci, .nsz ou .xcz dans games/ : la chaîne le lit elle-même, et le RomFS d'un .nsp/.xci y reste (DirectArchive).")
                         .font(.hyper(11)).foregroundStyle(Theme.dim)
                         .fixedSize(horizontal: false, vertical: true)
                 } else {
