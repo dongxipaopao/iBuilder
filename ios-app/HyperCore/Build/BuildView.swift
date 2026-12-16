@@ -897,7 +897,7 @@ struct BuildView: View {
             Text("Rien à construire")
                 .font(Theme.display(16, .semibold))
                 .foregroundStyle(Theme.text)
-            Text("Ajoute un .nsp, .xci, .nsz ou .nup avec le « + », ou télécharge un jeu depuis l'onglet Transferts.")
+            Text("Ajoute un .nsp, .xci, .nsz, .xcz ou .nup avec le « + », ou télécharge un jeu depuis l'onglet Transferts.")
                 .font(Theme.body(13))
                 .foregroundStyle(Theme.muted)
                 .multilineTextAlignment(.center)
@@ -1084,7 +1084,7 @@ struct FolderImportSheet: View {
             if model.loading {
                 ProgressView().tint(Theme.accent).frame(maxHeight: .infinity)
             } else if model.files.isEmpty {
-                Text("Aucun fichier de jeu : ce dossier ne contient ni .nsp, .xci, .nsz ou .nup, ni à sa racine ni un dossier plus bas.")
+                Text("Aucun fichier de jeu : ce dossier ne contient ni .nsp, .xci, .nsz, .xcz ou .nup, ni à sa racine ni un dossier plus bas.")
                     .font(Theme.body(14)).foregroundStyle(Theme.muted).padding(20).frame(maxHeight: .infinity, alignment: .top)
             } else {
                 List {
