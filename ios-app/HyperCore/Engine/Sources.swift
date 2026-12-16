@@ -111,7 +111,7 @@ struct SourceError: LocalizedError {
 /// one is whole; free space is checked before a copy, never before a clone.
 enum GameImport {
     static let margin: Int64 = 256 << 20
-    static let kinds: Set<String> = ["nsp", "xci", "nsz", "nup"]
+    static let kinds: Set<String> = ["nsp", "xci", "nsz", "xcz", "nup"]
 
     static func isGameFile(_ name: String) -> Bool {
         kinds.contains((name as NSString).pathExtension.lowercased())
@@ -662,8 +662,8 @@ final class SourceStore: ObservableObject {
                                   remote: f[0], titleId: f[0].uppercased(), payload: f[3]))
         }
         let note: String? = ignored == 0 ? nil
-            : ignored == 1 ? String(localized: "1 jeu du serveur ignoré : sa charge utile n'est pas un .nsp, .xci, .nsz ou .nup.")
-            : String(localized: "\(ignored) jeux du serveur ignorés : leur charge utile n'est pas un .nsp, .xci, .nsz ou .nup.")
+            : ignored == 1 ? String(localized: "1 jeu du serveur ignoré : sa charge utile n'est pas un .nsp, .xci, .nsz, .xcz ou .nup.")
+            : String(localized: "\(ignored) jeux du serveur ignorés : leur charge utile n'est pas un .nsp, .xci, .nsz, .xcz ou .nup.")
         return (out, nil, note)
     }
 
