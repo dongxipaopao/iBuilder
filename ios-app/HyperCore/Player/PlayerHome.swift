@@ -178,6 +178,8 @@ struct PlayerHome: View {
     /// zip saved on the TV cannot be read back, so the phone scans and downloads it instead.
     @State private var showTVLogShare = false
     @State private var showTVLateImport = false
+    /// The kind the QR late-import page opens on ("shader" / "keys" / "container"); nil: generic page.
+    @State private var tvLateImportKind: String?
     @State private var didAutoPresentTVImport = false
     @State private var playAfterTVImport = false
     @State private var playBlocked: String?
@@ -249,7 +251,10 @@ struct PlayerHome: View {
                         }
 
                         if !shaderPack.ready {
-                            PlayerShaderCard(pack: shaderPack)
+                            PlayerShaderCard(pack: shaderPack, onTVImport: ExportedGame.isTVPlayer ? {
+                                tvLateImportKind = "shader"
+                                showTVLateImport = true
+                            } : nil)
                         } else if let prepCard = shaderPrepProgressCard(game: game, palette: palette) {
                             prepCard
                         }
@@ -310,10 +315,10 @@ struct PlayerHome: View {
                         }
 
                         if ExportedGame.isTVPlayer {
-                            Button { showTVLateImport = true } label: {
+                            Button { tvLateImportKind = nil; showTVLateImport = true } label: {
                                 HStack(spacing: 6) {
                                     Image(systemName: "square.and.arrow.down")
-                                    Text(verbatim: "导入存档 / 金手指 / DLC / 封面")
+                                    Text(verbatim: "导入存档 / 金手指 / DLC / 着色器包 / 封面")
                                 }
                                 .font(Theme.body(TVLayout.size(12, tv: 20), .semibold))
                                 .foregroundStyle(Theme.muted)
@@ -388,11 +393,11 @@ struct PlayerHome: View {
                 onUploadCover: ExportedGame.isTVPlayer ? {
                     panel = nil
                     // let the panel finish closing before the QR page presents
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { showTVLateImport = true }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { tvLateImportKind = nil; showTVLateImport = true }
                 } : nil,
                 onUploadSave: ExportedGame.isTVPlayer ? {
                     panel = nil
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { showTVLateImport = true }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { tvLateImportKind = nil; showTVLateImport = true }
                 } : nil)
             case .settings: PlayerSettingsSheet(game: game)
             case .diagnostics: PlayerDiagnosticsSheet(game: game).environmentObject(chain)
@@ -401,9 +406,12 @@ struct PlayerHome: View {
         .tvPlayerPanel(item: $shareURL) { url in
             ShareSheet(url: url)
         }
-        .fullScreenCover(isPresented: $showTVLateImport, onDismiss: refresh) {
+        .fullScreenCover(isPresented: $showTVLateImport, onDismiss: {
+            tvLateImportKind = nil
+            refresh()   // a shader pack / container / prod.keys just landed: the cards and Play update
+        }) {
             if let game {
-                TVLateImportView(game: game) { showTVLateImport = false }
+                TVLateImportView(game: game, initialKind: tvLateImportKind) { showTVLateImport = false }
             }
         }
         .fullScreenCover(isPresented: $showTVLogShare) {
@@ -609,7 +617,7 @@ struct PlayerHome: View {
     /// Something other than a panel covers the screen (share sheet, file picker, a copy in progress, the heat question): the controller buttons
     /// must not start a game or open a panel behind it.
     private var otherModalOpen: Bool {
-        shareURL != nil || pickingImport || copyingFile || showTVImport || showTVLogShare || HeatGate.shared.ask != nil
+        shareURL != nil || pickingImport || copyingFile || showTVImport || showTVLateImport || showTVLogShare || HeatGate.shared.ask != nil
     }
 
     private func syncGamepad() {
@@ -622,6 +630,11 @@ struct PlayerHome: View {
                     // A tvOS player without its RomFS.img: A opens the network import page instead of a
                     // « Jouer » that cannot start. iOS players never take this branch.
                     if ExportedGame.isTVPlayer, ExportedGame.romfsAbsent, !romfsReady { showTVImport = true }
+                    else if ExportedGame.isTVPlayer, !shaderPack.ready {
+                        // Same for the shader pack: A opens its QR upload page, not a Play that cannot start.
+                        tvLateImportKind = "shader"
+                        showTVLateImport = true
+                    }
                     else if canPlay, let g = game { play(g) }
                 },
                 onX: { if !isPlaying, !chain.running, panel == nil, !otherModalOpen { panel = .settings } },
@@ -693,8 +706,14 @@ struct PlayerHome: View {
                             Spacer(minLength: 4)
                             if !present && missingContainers.count > 1 {
                                 Button {
-                                    importTarget = .container(rel)
-                                    pickingImport = true
+                                    // No Files picker on a TV: the QR page's container kind instead.
+                                    if ExportedGame.isTVPlayer {
+                                        tvLateImportKind = "container"
+                                        showTVLateImport = true
+                                    } else {
+                                        importTarget = .container(rel)
+                                        pickingImport = true
+                                    }
                                 } label: {
                                     Text("Importer")
                                         .font(Theme.body(11, .semibold))
@@ -731,8 +750,13 @@ struct PlayerHome: View {
             HStack(spacing: 8) {
                 if missingContainers.count == 1, let nextMissing = missingContainers.first {
                     Button {
-                        importTarget = .container(nextMissing)
-                        pickingImport = true
+                        if ExportedGame.isTVPlayer {
+                            tvLateImportKind = "container"
+                            showTVLateImport = true
+                        } else {
+                            importTarget = .container(nextMissing)
+                            pickingImport = true
+                        }
                     } label: {
                         HStack(spacing: 6) {
                             Image(systemName: "doc.badge.plus").font(.system(size: 13, weight: .semibold))
@@ -749,8 +773,14 @@ struct PlayerHome: View {
 
                 if needsKeys {
                     Button {
-                        importTarget = .prodKeys
-                        pickingImport = true
+                        // The QR page already takes prod.keys; the picker is a no-op on a TV.
+                        if ExportedGame.isTVPlayer {
+                            tvLateImportKind = "keys"
+                            showTVLateImport = true
+                        } else {
+                            importTarget = .prodKeys
+                            pickingImport = true
+                        }
                     } label: {
                         HStack(spacing: 6) {
                             Image(systemName: "key.fill").font(.system(size: 13, weight: .semibold))
@@ -767,10 +797,17 @@ struct PlayerHome: View {
                 }
             }
 
-            Text("Tu peux aussi déposer ces fichiers directement dans Fichiers › Sur mon \(DeviceCompat.deviceWord) › cette app.")
-                .font(Theme.body(11))
-                .foregroundStyle(Theme.dim)
-                .fixedSize(horizontal: false, vertical: true)
+            if ExportedGame.isTVPlayer {
+                Text(verbatim: "电视没有文件选择器：点上面的导入按钮，用手机扫码上传文件。")
+                    .font(Theme.body(11))
+                    .foregroundStyle(Theme.dim)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                Text("Tu peux aussi déposer ces fichiers directement dans Fichiers › Sur mon \(DeviceCompat.deviceWord) › cette app.")
+                    .font(Theme.body(11))
+                    .foregroundStyle(Theme.dim)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
         .padding(14)
         .background(
@@ -829,10 +866,17 @@ struct PlayerHome: View {
                     .font(Theme.body(TVLayout.size(12, tv: 20), .semibold))
                     .foregroundStyle(Theme.text)
                     .padding(.top, 2)
-                Text("Touche « Importer » ci-dessous et choisis le fichier dans ce dossier, ou déplace-le dans Fichiers › Sur mon \(DeviceCompat.deviceWord) › cette app. Depuis un autre appareil : AirDrop puis « Enregistrer dans Fichiers ».")
-                    .font(Theme.body(12))
-                    .foregroundStyle(Theme.muted)
-                    .fixedSize(horizontal: false, vertical: true)
+                if ExportedGame.isTVPlayer {
+                    Text(verbatim: "点下方对应的导入按钮（RomFS.img / 扫码导入着色器包），电视会显示二维码；用手机扫码，把上面文件夹里的文件上传到电视，导入一次即可。")
+                        .font(Theme.body(12))
+                        .foregroundStyle(Theme.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                } else {
+                    Text("Touche « Importer » ci-dessous et choisis le fichier dans ce dossier, ou déplace-le dans Fichiers › Sur mon \(DeviceCompat.deviceWord) › cette app. Depuis un autre appareil : AirDrop puis « Enregistrer dans Fichiers ».")
+                        .font(Theme.body(12))
+                        .foregroundStyle(Theme.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
         }
         .padding(14)
