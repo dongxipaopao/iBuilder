@@ -8,8 +8,8 @@ struct ExportSheet: View {
     @StateObject private var export = IPAExport()
     @ObservedObject private var uploads = UploadStore.shared
     @State private var signing = ExportSettings.signing
-    /// The platform the exported IPA targets (iPhone/iPad by default): a tvOS export is a standard Apple TV package.
-    @State private var platform = ExportSettings.Platform.ios
+    /// The platform the exported IPA targets (Apple TV by default, iOS one tap away): a tvOS export is a standard Apple TV package.
+    @State private var platform = ExportSettings.Platform.tvos
     @State private var embed = false
     /// « Sans les shaders »: leaves the shader library out (decided once from plan size in `reload`).
     @State private var withoutShaders = false
