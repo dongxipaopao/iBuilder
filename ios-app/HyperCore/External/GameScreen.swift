@@ -524,6 +524,7 @@ final class GameScreenController: GCEventViewController {
         // free slots of pads that went away, nothing stays pressed
         for (slot, c) in tvControllers where !now.contains(where: { $0 === c }) {
             c.extendedGamepad?.valueChangedHandler = nil
+            detachTVMotion(slot, c)
             tvControllers[slot] = nil
             sendTVPad(slot, 0, 0, 0, 0, 0)
         }
@@ -540,16 +541,86 @@ final class GameScreenController: GCEventViewController {
                 button.preferredSystemGestureState = .disabled
             }
             RunJournal.app("manette TV : \(c.vendorName ?? c.productCategory) joueur \(slot + 1)")
+            attachTVMotion(slot, c)
             c.extendedGamepad?.valueChangedHandler = { [weak self] g, _ in self?.readTVPad(slot, g) }
             if let g = c.extendedGamepad { readTVPad(slot, g) }
         }
+        // DualSense/DualShock sensors switch off while backgrounded and stay
+        // off: re-arm attached pads on every resync (once a second).
+        for c in tvControllers.values {
+            if let mo = c.motion, mo.valueChangedHandler != nil, mo.sensorsRequireManualActivation {
+                mo.sensorsActive = true
+            }
+        }
         sendTVPlayers()
+    }
+
+    // MARK: Controller motion (tvOS)
+
+    /// The host pad view is never created on a TV (see tryMakePad), so the
+    /// host's own dm_motion_attach never runs there and a gyro pad (PS,
+    /// Switch Pro) drove nothing. Mirror motion_apple.h here: switch the
+    /// sensors on and feed dm_motion_set per player slot; a pad without a
+    /// gyro (Xbox) does nothing. iOS keeps the host's own attach.
+    private func attachTVMotion(_ slot: Int, _ c: GCController) {
+        sendTVMotionClear(slot)   // a new pad on the slot: its stream starts again
+        guard let mo = c.motion, mo.hasRotationRate else { return }
+        if mo.sensorsRequireManualActivation { mo.sensorsActive = true }
+        RunJournal.app("manette TV : mouvement (gyro) joueur \(slot + 1)")
+        var live = false
+        var first: GCRotationRate?
+        mo.valueChangedHandler = { [weak self] m in
+            guard let self else { return }
+            // Same liveness heuristic as the host: publish only once a raw
+            // rotation component differs from the first report.
+            if !live {
+                guard let f = first else { first = m.rotationRate; return }
+                if m.rotationRate.x == f.x, m.rotationRate.y == f.y, m.rotationRate.z == f.z { return }
+                live = true
+            }
+            var acc: [Float]
+            if m.hasGravityAndUserAcceleration {
+                acc = [Float(m.gravity.x + m.userAcceleration.x),
+                       Float(m.gravity.y + m.userAcceleration.y),
+                       Float(m.gravity.z + m.userAcceleration.z)]
+            } else {
+                acc = [Float(m.acceleration.x), Float(m.acceleration.y), Float(m.acceleration.z)]
+            }
+            let rot: [Float] = [Float(m.rotationRate.x), Float(m.rotationRate.y), Float(m.rotationRate.z)]
+            self.sendTVMotion(slot, acc, rot)
+        }
+    }
+
+    private func detachTVMotion(_ slot: Int, _ c: GCController) {
+        if let mo = c.motion {
+            mo.valueChangedHandler = nil
+            if mo.sensorsRequireManualActivation { mo.sensorsActive = false }
+        }
+        sendTVMotionClear(slot)
+    }
+
+    private func sendTVMotion(_ slot: Int, _ acc: [Float], _ rot: [Float]) {
+        typealias Fn = @convention(c) (Int32, UnsafePointer<Float>, UnsafePointer<Float>) -> Void
+        guard let raw = "dm_motion_set".withCString({ ibuilder_host_symbol($0) }) else { return }
+        acc.withUnsafeBufferPointer { a in
+            rot.withUnsafeBufferPointer { r in
+                guard let ab = a.baseAddress, let rb = r.baseAddress else { return }
+                unsafeBitCast(raw, to: Fn.self)(Int32(slot), ab, rb)
+            }
+        }
+    }
+
+    private func sendTVMotionClear(_ slot: Int) {
+        typealias Fn = @convention(c) (Int32) -> Void
+        guard let raw = "dm_motion_clear".withCString({ ibuilder_host_symbol($0) }) else { return }
+        unsafeBitCast(raw, to: Fn.self)(Int32(slot))
     }
 
     private func stopTVControllers() {
         tvPadTimer?.invalidate(); tvPadTimer = nil
         for (slot, c) in tvControllers {
             c.extendedGamepad?.valueChangedHandler = nil
+            detachTVMotion(slot, c)
             sendTVPad(slot, 0, 0, 0, 0, 0)
         }
         tvControllers.removeAll()
