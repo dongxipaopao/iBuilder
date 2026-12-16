@@ -175,7 +175,11 @@ struct PlayerSettingsSheet: View {
                 HStack {
                     Text(verbatim: "设置").font(Theme.display(TVLayout.size(24, tv: 54), .bold)).foregroundStyle(Theme.text)
                     Spacer()
-                    Button("关闭") { dismiss() }.font(Theme.body(TVLayout.size(17, tv: 24), .semibold)).foregroundStyle(palette.bright).tvPlayerButtonStyle()
+                    Button { dismiss() } label: {
+                        Text(verbatim: "关闭")
+                            .font(Theme.body(TVLayout.size(17, tv: 28), .semibold)).foregroundStyle(palette.bright)
+                            .padding(.horizontal, TVLayout.size(0, tv: 24)).padding(.vertical, TVLayout.size(0, tv: 14))
+                    }.tvPlayerButtonStyle(cornerRadius: 999)
                 }
                 if let id = game?.id {
                     GameSettingsCard(id: id, refresh: $tick)
