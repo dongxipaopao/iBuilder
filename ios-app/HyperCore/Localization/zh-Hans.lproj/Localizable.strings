@@ -2288,3 +2288,10 @@
 "%lld fichiers envoyés dans le même dossier." = "%lld 个文件已发送到同一文件夹。";
 "« Enregistrer » et « Envoyer » emportent l'IPA et RomFS.img ensemble, dans le même dossier." = "“存储”和“发送”会把 IPA 与 RomFS.img 一起放进同一文件夹。";
 "Fichiers enregistrés dans Fichiers." = "文件已保存到“文件”。";
+"1 jeu du serveur ignoré : sa charge utile n'est pas un .nsp, .xci, .nsz, .xcz ou .nup." = "已忽略服务器上的 1 个游戏：其内容不是 .nsp、.xci、.nsz、.xcz 或 .nup。";
+"%lld jeux du serveur ignorés : leur charge utile n'est pas un .nsp, .xci, .nsz, .xcz ou .nup." = "已忽略服务器上的 %lld 个游戏：其内容不是 .nsp、.xci、.nsz、.xcz 或 .nup。";
+"Ajoute un .nsp, .xci, .nsz, .xcz ou .nup avec le « + », ou configure WebDAV, un NAS ou iCloud dans Réglages : ses jeux s'affichent ici." = "使用“+”添加 .nsp、.xci、.nsz、.xcz 或 .nup，或在“设置”中配置 WebDAV、NAS 或 iCloud 以显示其中的游戏。";
+"Ajoute un .nsp, .xci, .nsz, .xcz ou .nup avec le « + », ou télécharge un jeu depuis l'onglet Transferts." = "使用“+”添加 .nsp、.xci、.nsz、.xcz 或 .nup，或从“传输”标签页下载游戏。";
+"Aucun fichier de jeu : ce dossier ne contient ni .nsp, .xci, .nsz, .xcz ou .nup, ni à sa racine ni un dossier plus bas." = "没有游戏文件：此文件夹中没有 .nsp、.xci、.nsz、.xcz 或 .nup，其根目录和下级文件夹中也没有。";
+"Aucun fichier. Dépose un .nup, .nsp, .xci, .nsz ou .xcz dans games/ : la chaîne le lit elle-même, et le RomFS d'un .nsp/.xci y reste (DirectArchive)." = "没有文件。将 .nup、.nsp、.xci、.nsz 或 .xcz 放入 games/：工具链会自行读取，.nsp/.xci 的 RomFS 保留在原处（DirectArchive）。";
+"Les jeux (.nsp, .xci, .nsz, .xcz, .nup) de ces sources s'affichent dans la bibliothèque, grisés tant que tu ne les as pas téléchargés. Rien n'est contacté tant que tu n'ajoutes rien." = "这些来源中的游戏 (.nsp、.xci、.nsz、.xcz、.nup) 会显示在资源库中，在你下载前显示为灰色。在你添加来源之前不会连接任何地方。";
