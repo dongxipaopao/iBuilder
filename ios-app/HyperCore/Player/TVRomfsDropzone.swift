@@ -432,18 +432,40 @@ final class TVRomfsDropzoneServer: @unchecked Sendable {
 
     /// One self-contained page: no external resources, raw-body upload with a
     /// progress bar, then it polls /status until the TV reports done or failed.
+    /// Every dynamic string spliced into the page is escaped for its context (0.3.47): the late-import
+    /// blurb's "<title id>.shaders.tar" was spliced raw, the browser read it as a <title> element and
+    /// swallowed the rest of the page — kind selector, upload button and all — as title text.
+    private static func htmlEscaped(_ text: String) -> String {
+        text.replacingOccurrences(of: "&", with: "&amp;")
+            .replacingOccurrences(of: "<", with: "&lt;")
+            .replacingOccurrences(of: ">", with: "&gt;")
+            .replacingOccurrences(of: "\"", with: "&quot;")
+            .replacingOccurrences(of: "'", with: "&#39;")
+    }
+
+    /// For a value inside a single-quoted JS string in the page's script.
+    private static func jsEscaped(_ text: String) -> String {
+        text.replacingOccurrences(of: "\\", with: "\\\\")
+            .replacingOccurrences(of: "'", with: "\\'")
+            .replacingOccurrences(of: "<", with: "\\u003c")
+            .replacingOccurrences(of: "\n", with: "\\n")
+            .replacingOccurrences(of: "\r", with: "\\r")
+    }
+
     private var uploadPage: String {
         var page = Self.uploadPageTemplate
-        page = page.replacingOccurrences(of: "__TITLE__", with: config.title)
-        page = page.replacingOccurrences(of: "__BLURB__", with: config.blurb)
-        page = page.replacingOccurrences(of: "__BUTTON__", with: config.button)
-        page = page.replacingOccurrences(of: "__ACCEPT__", with: config.extensions.sorted().map { "." + $0 }.joined(separator: ","))
-        page = page.replacingOccurrences(of: "__EXTS__", with: config.extensions.sorted().map { "'." + $0 + "'" }.joined(separator: ","))
-        page = page.replacingOccurrences(of: "__REFUSED__", with: config.refusedText)
+        page = page.replacingOccurrences(of: "__TITLE__", with: Self.htmlEscaped(config.title))
+        page = page.replacingOccurrences(of: "__BLURB__", with: Self.htmlEscaped(config.blurb))
+        page = page.replacingOccurrences(of: "__BUTTON__", with: Self.htmlEscaped(config.button))
+        page = page.replacingOccurrences(of: "__ACCEPT__", with: Self.htmlEscaped(config.extensions.sorted().map { "." + $0 }.joined(separator: ",")))
+        page = page.replacingOccurrences(of: "__EXTS__", with: config.extensions.sorted().map { "'." + Self.jsEscaped($0) + "'" }.joined(separator: ","))
+        page = page.replacingOccurrences(of: "__REFUSED__", with: Self.jsEscaped(config.refusedText))
         if config.kindOptions.isEmpty {
             page = page.replacingOccurrences(of: "__KINDROW__", with: "")
         } else {
-            let options = config.kindOptions.map { "<option value=\"" + $0.0 + "\">" + $0.1 + "</option>" }.joined()
+            let options = config.kindOptions.map {
+                "<option value=\"" + Self.htmlEscaped($0.0) + "\">" + Self.htmlEscaped($0.1) + "</option>"
+            }.joined()
             page = page.replacingOccurrences(of: "__KINDROW__", with: "<p><select id=\"kind\" style=\"font-size:17px;padding:10px;border-radius:10px;width:100%\">" + options + "</select></p>")
         }
         return page
@@ -473,7 +495,7 @@ final class TVRomfsDropzoneServer: @unchecked Sendable {
         </head>
         <body>
         <h1>__TITLE__</h1>
-        <p>__BLURB__</p>__KINDROW__
+        __KINDROW__
         <div id="drop">
           <p id="name">No file chosen</p>
           <button id="pick" type="button">__BUTTON__</button>
@@ -481,6 +503,7 @@ final class TVRomfsDropzoneServer: @unchecked Sendable {
         </div>
         <div id="barwrap"><div id="bar"></div></div>
         <p id="status">Ready</p>
+        <p>__BLURB__</p>
         <script>
         var fileInput = document.getElementById('file');
         var drop = document.getElementById('drop');
