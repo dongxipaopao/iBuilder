@@ -26,7 +26,7 @@ final class IncomingFileRouter: ObservableObject {
     @Published private(set) var pendingInbox: URL?
     @Published private(set) var lastResult: String?
 
-    static let kinds: Set<String> = ["nsp", "xci", "nsz", "ibz", "nup"]
+    static let kinds: Set<String> = ["nsp", "xci", "nsz", "xcz", "ibz", "nup"]
 
     /// The nominal path: registers the file, no copy.
     func handle(url: URL, openInPlace: Bool) {
