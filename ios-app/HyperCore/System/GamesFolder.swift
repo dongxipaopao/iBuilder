@@ -15,7 +15,7 @@ final class GamesFolder: ObservableObject {
 
     private var pollTask: Task<Void, Never>?
 
-    static let kinds: Set<String> = ["nsp", "xci", "nsz", "ibz", "nup"]
+    static let kinds: Set<String> = ["nsp", "xci", "nsz", "xcz", "ibz", "nup"]
 
     var url: URL { Engine.gamesRootDir }
 
@@ -26,7 +26,7 @@ final class GamesFolder: ObservableObject {
         try? fm.createDirectory(at: url, withIntermediateDirectories: true)
         let placeholder = url.appendingPathComponent(".placeholder")
         if !fm.fileExists(atPath: placeholder.path) {
-            try? Data("dépose ici un .nup / .nsp / .xci / .nsz : il apparaîtra dans la Bibliothèque, sans copie et sans sélecteur.\n".utf8)
+            try? Data("dépose ici un .nup / .nsp / .xci / .nsz / .xcz : il apparaîtra dans la Bibliothèque, sans copie et sans sélecteur.\n".utf8)
                 .write(to: placeholder)
         }
         adoptLegacyFolder()
