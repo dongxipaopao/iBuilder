@@ -23,7 +23,7 @@ struct ImportEntry: Identifiable, Hashable {
     let id: String          // absolute path
     var name: String
     var size: Int64
-    var kind: String        // NSP, XCI, NSZ, NUP
+    var kind: String        // NSP, XCI, NSZ, XCZ, NUP
     /// a `.nup`'s head id, else the own id of the file's main content meta (`meta`); nil when neither was read (the file name's `[ID]` is `Shelf.tid`'s fallback)
     var titleId: String?
     var icon: Data?
@@ -230,7 +230,7 @@ final class LibraryStore: ObservableObject {
             let size = vals?.fileSize.map(Int64.init) ?? 0
             let mtime = vals?.contentModificationDate?.timeIntervalSince1970 ?? 0
             let kind = url.pathExtension.uppercased()
-            guard ["NSP", "XCI", "NSZ", "NUP"].contains(kind) else { return nil }
+            guard ["NSP", "XCI", "NSZ", "XCZ", "NUP"].contains(kind) else { return nil }
             // A .nup's cover is read from the head of the file and cached by (path, size, mtime).
             let head = kind == "NUP" ? cachedNupHead(path: url.path, size: size, mtime: mtime) : nil
             // A .nsp/.xci's kind, own id and version from its content metas (headers and the small meta NCA only), cached by (path, size, mtime, prod.keys).
