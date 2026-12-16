@@ -378,7 +378,7 @@ struct LibraryView: View {
             Text("Aucun jeu pour l'instant")
                 .font(Theme.display(20, .semibold))
                 .foregroundStyle(Theme.text)
-            Text("Ajoute un .nsp, .xci, .nsz ou .nup avec le « + », ou configure WebDAV, un NAS ou iCloud dans Réglages : ses jeux s'affichent ici.")
+            Text("Ajoute un .nsp, .xci, .nsz, .xcz ou .nup avec le « + », ou configure WebDAV, un NAS ou iCloud dans Réglages : ses jeux s'affichent ici.")
                 .font(Theme.body(13))
                 .foregroundStyle(Theme.muted)
                 .multilineTextAlignment(.center)
