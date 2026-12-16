@@ -249,9 +249,9 @@ struct SectionLabel: View {
     var body: some View {
         HStack {
             // upper-cased for display only: the key stays « Réglages », not « RÉGLAGES »
-            title.font(Theme.display(11, .semibold)).tracking(1.1).foregroundStyle(Theme.muted).textCase(.uppercase)
+            title.font(Theme.display(TVLayout.size(11, tv: 20), .semibold)).tracking(1.1).foregroundStyle(Theme.muted).textCase(.uppercase)
             Spacer()
-            if let trailing { trailing.font(Theme.display(11, .semibold)).foregroundStyle(Theme.muted) }
+            if let trailing { trailing.font(Theme.display(TVLayout.size(11, tv: 20), .semibold)).foregroundStyle(Theme.muted) }
         }
     }
 }
@@ -393,9 +393,9 @@ struct InfoHintButton: View {
             open.toggle()
         } label: {
             Image(systemName: "info.circle")
-                .font(.system(size: 13, weight: .semibold))
+                .font(.system(size: TVLayout.size(13, tv: 28), weight: .semibold))
                 .foregroundStyle(Theme.muted)
-                .frame(width: 24, height: 24)
+                .frame(width: TVLayout.size(24, tv: 56), height: TVLayout.size(24, tv: 56))
                 .contentShape(Rectangle())
         }
         .tvPlayerButtonStyle()
@@ -403,18 +403,18 @@ struct InfoHintButton: View {
             VStack(alignment: .leading, spacing: 14) {
                 HStack(spacing: 10) {
                     Image(systemName: "info.circle.fill")
-                        .font(.system(size: 18, weight: .semibold))
+                        .font(.system(size: TVLayout.size(18, tv: 32), weight: .semibold))
                         .foregroundStyle(gameAccent)
                     title
-                        .font(Theme.display(16, .bold))
+                        .font(Theme.display(TVLayout.size(16, tv: 30), .bold))
                         .foregroundStyle(Theme.text)
                         .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 8)
                     Button { open = false } label: {
                         Image(systemName: "xmark")
-                            .font(.system(size: 12, weight: .bold))
+                            .font(.system(size: TVLayout.size(12, tv: 24), weight: .bold))
                             .foregroundStyle(Theme.muted)
-                            .frame(width: 28, height: 28)
+                            .frame(width: TVLayout.size(28, tv: 56), height: TVLayout.size(28, tv: 56))
                             .background(Circle().fill(Theme.raised))
                     }
                     .tvPlayerButtonStyle()
