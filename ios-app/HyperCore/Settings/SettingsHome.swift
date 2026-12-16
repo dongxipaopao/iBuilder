@@ -962,7 +962,7 @@ struct SourcesPage: View {
                     Text("Sources").font(Theme.display(28, .bold)).foregroundStyle(Theme.text)
                     InfoHintButton(
                         title: "Sources",
-                        message: "Les jeux (.nsp, .xci, .nsz, .nup) de ces sources s'affichent dans la bibliothèque, grisés tant que tu ne les as pas téléchargés. Rien n'est contacté tant que tu n'ajoutes rien."
+                        message: "Les jeux (.nsp, .xci, .nsz, .xcz, .nup) de ces sources s'affichent dans la bibliothèque, grisés tant que tu ne les as pas téléchargés. Rien n'est contacté tant que tu n'ajoutes rien."
                     )
                     Spacer()
                     if !sources.sources.isEmpty {
