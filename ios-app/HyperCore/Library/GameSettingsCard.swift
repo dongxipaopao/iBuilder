@@ -343,17 +343,17 @@ struct Segmented: View {
                     InfoHintButton(title: label, message: caption)
                 }
                 if fromProfile {
-                    Text("profil").font(Theme.body(10, .semibold)).foregroundStyle(gameAccent)
-                        .padding(.horizontal, 6).padding(.vertical, 2)
+                    Text("profil").font(Theme.body(TVLayout.size(10, tv: 19), .semibold)).foregroundStyle(gameAccent)
+                        .padding(.horizontal, TVLayout.size(6, tv: 12)).padding(.vertical, TVLayout.size(2, tv: 6))
                         .background(Capsule().fill(gameAccent.opacity(0.14)))
                 }
                 if isImplied {
-                    Text("via 2×").font(Theme.body(10, .semibold)).foregroundStyle(gameAccent)
-                        .padding(.horizontal, 6).padding(.vertical, 2)
+                    Text("via 2×").font(Theme.body(TVLayout.size(10, tv: 19), .semibold)).foregroundStyle(gameAccent)
+                        .padding(.horizontal, TVLayout.size(6, tv: 12)).padding(.vertical, TVLayout.size(2, tv: 6))
                         .background(Capsule().fill(gameAccent.opacity(0.14)))
                 }
             }
-            HStack(spacing: TVLayout.size(0, tv: 10)) {
+            HStack(spacing: TVLayout.size(0, tv: 20)) {
                 ForEach(options, id: \.0) { opt in
                     Button {
                         value = opt.0
@@ -364,16 +364,17 @@ struct Segmented: View {
                     } label: {
                         Text(opt.1).font(Theme.body(TVLayout.size(12, tv: 23), .semibold))
                             .lineLimit(1).minimumScaleFactor(0.7)
+                            .multilineTextAlignment(.center)
                             .foregroundStyle(active == opt.0 ? gameOnAccent : Color.white.opacity(0.75))
-                            .padding(.horizontal, 2)
-                            .frame(maxWidth: .infinity).frame(height: TVLayout.size(36, tv: 72))
+                            .padding(.horizontal, TVLayout.size(2, tv: 16))
+                            .frame(maxWidth: .infinity, alignment: .center).frame(height: TVLayout.size(36, tv: 72))
                             .background(RoundedRectangle(cornerRadius: 14, style: .continuous)
                                 .fill(active == opt.0 ? gameAccent : Color.white.opacity(0.06)))
                     }
                     .tvPlayerButtonStyle(cornerRadius: 14)
                 }
             }
-            .padding(TVLayout.size(0, tv: 8))
+            .padding(.horizontal, TVLayout.size(0, tv: 20)).padding(.vertical, TVLayout.size(0, tv: 14))
             .background(RoundedRectangle(cornerRadius: TVLayout.size(10, tv: 18), style: .continuous).fill(Theme.ground))
         }
         .onAppear { (value, fromProfile) = read(); isImplied = value.isEmpty && implied?() == true }
@@ -397,7 +398,7 @@ struct GameLanguagePicker: View {
                 let suggested = GameLanguageLogic.suggestion(row: row, preferred: Bundle.main.preferredLocalizations + Locale.preferredLanguages)
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(spacing: 6) {
-                        Text("Langue du jeu").font(Theme.body(14, .medium)).foregroundStyle(Theme.text)
+                        Text("Langue du jeu").font(Theme.body(TVLayout.size(14, tv: 26), .semibold)).foregroundStyle(Theme.text)
                         InfoHintButton(title: "Langue du jeu",
                                        message: "La langue de la console que le jeu voit au lancement : menus, textes et, dans la plupart des jeux, voix et sous-titres. Certains jeux ont en plus leurs propres options de voix ou de sous-titres dans leur menu.")
                     }
@@ -416,18 +417,19 @@ struct GameLanguagePicker: View {
                     } label: {
                         HStack {
                             Text(verbatim: GameLanguageLogic.name(current, row: row, in: locale))
-                                .font(Theme.body(13, .semibold)).foregroundStyle(Theme.text)
+                                .font(Theme.body(TVLayout.size(13, tv: 23), .semibold)).foregroundStyle(Theme.text)
                             Spacer(minLength: 8)
-                            Image(systemName: "chevron.up.chevron.down").font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.dim)
+                            Image(systemName: "chevron.up.chevron.down").font(.system(size: TVLayout.size(11, tv: 22), weight: .semibold)).foregroundStyle(Theme.dim)
                         }
-                        .padding(.horizontal, 12).frame(height: 36)
-                        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.ground))
+                        .padding(.horizontal, TVLayout.size(12, tv: 24)).frame(height: TVLayout.size(36, tv: 72))
+                        .background(RoundedRectangle(cornerRadius: TVLayout.size(10, tv: 18), style: .continuous).fill(Theme.ground))
                     }
                     .accessibilityIdentifier("game-language")
                     if chosen == nil, let suggested, suggested != current {
                         Button { pick(suggested) } label: {
                             Text("Passer en \(GameLanguageLogic.name(suggested, row: row, in: locale))")
-                                .font(Theme.body(12, .semibold)).foregroundStyle(gameAccent)
+                                .font(Theme.body(TVLayout.size(12, tv: 22), .semibold)).foregroundStyle(gameAccent)
+                                .padding(.horizontal, TVLayout.size(0, tv: 18)).padding(.vertical, TVLayout.size(0, tv: 12))
                         }
                         .tvPlayerButtonStyle()
                         .accessibilityIdentifier("game-language-suggested")
@@ -509,8 +511,8 @@ struct ProfilePicker: View {
             HStack {
                 Text("Profil rapide").font(Theme.body(TVLayout.size(14, tv: 26), .semibold)).foregroundStyle(Theme.text)
                 if matchedCustom == nil && (value == "turbo_fps" || value == "coolboost") {
-                    Text("expérimental actif").font(Theme.body(10, .semibold)).foregroundStyle(Theme.warn)
-                        .padding(.horizontal, 6).padding(.vertical, 2)
+                    Text("expérimental actif").font(Theme.body(TVLayout.size(10, tv: 19), .semibold)).foregroundStyle(Theme.warn)
+                        .padding(.horizontal, TVLayout.size(6, tv: 12)).padding(.vertical, TVLayout.size(2, tv: 6))
                         .background(Capsule().fill(Theme.warn.opacity(0.16)))
                 }
             }
@@ -536,14 +538,15 @@ struct ProfilePicker: View {
             }
 
             HStack {
-                Text("Profils personnalisés").font(Theme.body(13, .medium)).foregroundStyle(Theme.muted)
+                Text("Profils personnalisés").font(Theme.body(TVLayout.size(13, tv: 24), .semibold)).foregroundStyle(Theme.muted)
                 Spacer()
                 Button {
                     newProfileName = ""
                     creatingProfile = true
                 } label: {
                     Label("Enregistrer", systemImage: "plus.circle.fill")
-                        .font(Theme.body(12, .semibold)).foregroundStyle(gameAccent)
+                        .font(Theme.body(TVLayout.size(12, tv: 23), .semibold)).foregroundStyle(gameAccent)
+                        .padding(.horizontal, TVLayout.size(8, tv: 20)).padding(.vertical, TVLayout.size(4, tv: 14))
                 }
                 .tvPlayerButtonStyle()
                 .accessibilityIdentifier("profile-custom-add")
@@ -552,9 +555,9 @@ struct ProfilePicker: View {
 
             if customProfiles.isEmpty {
                 Text("Enregistre les réglages actuels de ce jeu pour les réappliquer en un tap sur n'importe quel jeu.")
-                    .font(Theme.body(11)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
+                    .font(Theme.body(TVLayout.size(11, tv: 20))).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
             } else {
-                LazyVGrid(columns: cols, spacing: 8) {
+                LazyVGrid(columns: cols, spacing: TVLayout.size(8, tv: 18)) {
                     ForEach(customProfiles) { cp in
                         customCard(cp, on: matchedCustom == cp.id)
                     }
@@ -562,7 +565,7 @@ struct ProfilePicker: View {
             }
 
             Text("Plusieurs réglages d'un coup, au prochain lancement ; chacun reste modifiable ci-dessous.")
-                .font(Theme.body(11)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
+                .font(Theme.body(TVLayout.size(11, tv: 20))).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
         }
         .onAppear { reloadState() }
         .onChange(of: refresh) { _, _ in reloadState() }
@@ -595,9 +598,9 @@ struct ProfilePicker: View {
 
     private func customCard(_ cp: CustomProfile, on: Bool) -> some View {
         let chips = CustomProfilesStore.summaryChips(for: cp)
-        return VStack(alignment: .leading, spacing: 4) {
+        return VStack(alignment: .leading, spacing: TVLayout.size(4, tv: 8)) {
             HStack(spacing: 4) {
-                Text(verbatim: cp.name).font(Theme.body(13, .semibold)).foregroundStyle(on ? gameAccent : Theme.text).lineLimit(1)
+                Text(verbatim: cp.name).font(Theme.body(TVLayout.size(13, tv: 24), .semibold)).foregroundStyle(on ? gameAccent : Theme.text).lineLimit(1)
                 Spacer(minLength: 2)
                 Menu {
                     Button {
@@ -609,14 +612,15 @@ struct ProfilePicker: View {
                         customProfiles = CustomProfilesStore.load(from: GameSettingsFile.customProfilesURL)
                     } label: { Label("Supprimer", systemImage: "trash") }
                 } label: {
-                    Image(systemName: "ellipsis.circle").font(.system(size: 13)).foregroundStyle(Theme.muted)
+                    Image(systemName: "ellipsis.circle").font(.system(size: TVLayout.size(13, tv: 28))).foregroundStyle(Theme.muted)
+                        .frame(width: TVLayout.size(24, tv: 56), height: TVLayout.size(24, tv: 56)).contentShape(Rectangle())
                 }
             }
             Text(verbatim: chips.isEmpty ? cp.basePreset : chips.joined(separator: " · "))
-                .font(Theme.body(10)).foregroundStyle(Theme.muted).lineLimit(2)
+                .font(Theme.body(TVLayout.size(10, tv: 19))).foregroundStyle(Theme.muted).lineLimit(2)
         }
-        .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
-        .padding(.horizontal, 10).padding(.vertical, 8)
+        .frame(maxWidth: .infinity, minHeight: TVLayout.size(52, tv: 150), alignment: .leading)
+        .padding(.horizontal, TVLayout.size(10, tv: 20)).padding(.vertical, TVLayout.size(8, tv: 18))
         .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(on ? gameAccent.opacity(0.14) : Theme.ground))
         .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(on ? gameAccent.opacity(0.7) : Theme.line))
         .contentShape(Rectangle())
@@ -728,7 +732,7 @@ struct GameSettingsCard: View {
         VStack(alignment: .leading, spacing: TVLayout.size(10, tv: 20)) {
             SectionLabel(title: "Réglages de ce jeu")
             if id.isEmpty {
-                Text("Ce fichier n'a pas d'identifiant de titre : ses réglages ne peuvent pas être enregistrés.").font(Theme.body(12)).foregroundStyle(Theme.warn)
+                Text("Ce fichier n'a pas d'identifiant de titre : ses réglages ne peuvent pas être enregistrés.").font(Theme.body(TVLayout.size(12, tv: 21))).foregroundStyle(Theme.warn)
             } else {
                 GroupCard {
                     VStack(alignment: .leading, spacing: TVLayout.size(16, tv: 30)) {
@@ -758,15 +762,16 @@ struct GameSettingsCard: View {
                     Button { withAnimation(.easeInOut(duration: 0.2)) { advancedOpen.toggle() } } label: {
                         HStack(spacing: 12) {
                             VStack(alignment: .leading, spacing: 2) {
-                                Text("Avancé").font(Theme.display(TVLayout.size(16, tv: 24), .medium)).foregroundStyle(Theme.text)
-                                Text("Qualité 3D, shaders, mémoire et cadence").font(Theme.body(TVLayout.size(12, tv: 20))).foregroundStyle(Theme.muted)
+                                Text("Avancé").font(Theme.display(TVLayout.size(16, tv: 28), .semibold)).foregroundStyle(Theme.text)
+                                Text("Qualité 3D, shaders, mémoire et cadence").font(Theme.body(TVLayout.size(12, tv: 22))).foregroundStyle(Theme.muted)
                             }
                             Spacer(minLength: 8)
-                            Image(systemName: advancedOpen ? "chevron.up" : "chevron.down").font(.system(size: TVLayout.size(12, tv: 22), weight: .semibold)).foregroundStyle(Theme.dim)
+                            Image(systemName: advancedOpen ? "chevron.up" : "chevron.down").font(.system(size: TVLayout.size(12, tv: 28), weight: .semibold)).foregroundStyle(Theme.dim)
                         }
                         .padding(.horizontal, TVLayout.size(16, tv: 34)).padding(.vertical, TVLayout.size(13, tv: 26)).contentShape(Rectangle())
                     }
                     .tvPlayerButtonStyle()
+                    .padding(.horizontal, TVLayout.size(0, tv: 20)).padding(.vertical, TVLayout.size(0, tv: 10))
                     .accessibilityIdentifier("game-settings-advanced")
                     if advancedOpen {
                         Hairline()
@@ -776,15 +781,16 @@ struct GameSettingsCard: View {
                     Button { withAnimation(.easeInOut(duration: 0.2)) { experimentalOpen.toggle() } } label: {
                         HStack(spacing: 12) {
                             VStack(alignment: .leading, spacing: 2) {
-                                Text("Expérimental").font(Theme.display(TVLayout.size(16, tv: 24), .medium)).foregroundStyle(Theme.warn)
-                                Text("Profils Turbo/CoolBoost, FrameGen, Metal 4, format large").font(Theme.body(TVLayout.size(12, tv: 20))).foregroundStyle(Theme.muted)
+                                Text("Expérimental").font(Theme.display(TVLayout.size(16, tv: 28), .semibold)).foregroundStyle(Theme.warn)
+                                Text("Profils Turbo/CoolBoost, FrameGen, Metal 4, format large").font(Theme.body(TVLayout.size(12, tv: 22))).foregroundStyle(Theme.muted)
                             }
                             Spacer(minLength: 8)
-                            Image(systemName: experimentalOpen ? "chevron.up" : "chevron.down").font(.system(size: TVLayout.size(12, tv: 22), weight: .semibold)).foregroundStyle(Theme.dim)
+                            Image(systemName: experimentalOpen ? "chevron.up" : "chevron.down").font(.system(size: TVLayout.size(12, tv: 28), weight: .semibold)).foregroundStyle(Theme.dim)
                         }
                         .padding(.horizontal, TVLayout.size(16, tv: 34)).padding(.vertical, TVLayout.size(13, tv: 26)).contentShape(Rectangle())
                     }
                     .tvPlayerButtonStyle()
+                    .padding(.horizontal, TVLayout.size(0, tv: 20)).padding(.vertical, TVLayout.size(0, tv: 10))
                     .accessibilityIdentifier("game-settings-experimental")
                     if experimentalOpen {
                         Hairline()
@@ -794,7 +800,7 @@ struct GameSettingsCard: View {
                 .id(refresh)
                 comparisonBlock
                 adviceBlock
-                Text("Les réglages s'appliquent au prochain lancement du jeu.").font(Theme.body(11)).foregroundStyle(Theme.dim)
+                Text("Les réglages s'appliquent au prochain lancement du jeu.").font(Theme.body(TVLayout.size(11, tv: 20))).foregroundStyle(Theme.dim)
             }
         }
         .onAppear {
@@ -847,33 +853,33 @@ struct GameSettingsCard: View {
             switch result {
             case .success(let c) where !SessionHistory.isAnswered(c, by: answered):
                 Text(c.after.trial != nil ? String(localized: "Essai mesuré : \(c.after.trial ?? "")") : String(localized: "Depuis ton changement"))
-                    .font(Theme.body(15, .semibold)).foregroundStyle(Theme.text)
+                    .font(Theme.body(TVLayout.size(15, tv: 26), .semibold)).foregroundStyle(Theme.text)
                 ForEach(c.changes, id: \.key) { ch in
-                    Text(verbatim: "\(ch.key) : \(Self.settingText(ch.from)) → \(Self.settingText(ch.to))").font(Theme.body(12, .medium)).foregroundStyle(Theme.muted)
+                    Text(verbatim: "\(ch.key) : \(Self.settingText(ch.from)) → \(Self.settingText(ch.to))").font(Theme.body(TVLayout.size(12, tv: 21), .medium)).foregroundStyle(Theme.muted)
                 }
                 Text(String(localized: "Images par seconde : \(String(format: "%.1f", c.before.avgFps)) → \(String(format: "%.1f", c.after.avgFps)) (\(Self.signed(c.fpsDelta)))"))
-                    .font(Theme.body(12)).foregroundStyle(Theme.muted)
+                    .font(Theme.body(TVLayout.size(12, tv: 21))).foregroundStyle(Theme.muted)
                 if let g = c.gpuDelta, let b = c.before.avgGpuMs, let a = c.after.avgGpuMs {
-                    Text(String(localized: "GPU : \(String(format: "%.1f", b)) → \(String(format: "%.1f", a)) ms (\(Self.signed(g)))")).font(Theme.body(12)).foregroundStyle(Theme.muted)
+                    Text(String(localized: "GPU : \(String(format: "%.1f", b)) → \(String(format: "%.1f", a)) ms (\(Self.signed(g)))")).font(Theme.body(TVLayout.size(12, tv: 21))).foregroundStyle(Theme.muted)
                 }
                 Text(String(localized: "Chaleur max : \(Self.thermalText(c.before.peakThermalRaw)) → \(Self.thermalText(c.after.peakThermalRaw))"))
-                    .font(Theme.body(12)).foregroundStyle(Theme.muted)
+                    .font(Theme.body(TVLayout.size(12, tv: 21))).foregroundStyle(Theme.muted)
                 if let bd = c.batteryDelta, let a = SessionHistory.batteryPerHour(c.after), let b = SessionHistory.batteryPerHour(c.before) {
-                    Text(String(localized: "Batterie : \(String(format: "%.0f", b)) → \(String(format: "%.0f", a)) %/h (\(Self.signed(bd)))")).font(Theme.body(12)).foregroundStyle(Theme.muted)
+                    Text(String(localized: "Batterie : \(String(format: "%.0f", b)) → \(String(format: "%.0f", a)) %/h (\(Self.signed(bd)))")).font(Theme.body(TVLayout.size(12, tv: 21))).foregroundStyle(Theme.muted)
                 } else {
-                    Text("Batterie : non mesurée (il faut deux parties d'au moins 15 min sur batterie).").font(Theme.body(11)).foregroundStyle(Theme.dim)
+                    Text("Batterie : non mesurée (il faut deux parties d'au moins 15 min sur batterie).").font(Theme.body(TVLayout.size(11, tv: 20))).foregroundStyle(Theme.dim)
                 }
-                Text("Deux parties seulement : la scène jouée compte autant que le réglage.").font(Theme.body(11)).foregroundStyle(Theme.dim)
+                Text("Deux parties seulement : la scène jouée compte autant que le réglage.").font(Theme.body(TVLayout.size(11, tv: 20))).foregroundStyle(Theme.dim)
                 HStack(spacing: 10) {
-                    CapsuleButton(title: "Garder", symbol: "checkmark", kind: .secondary, height: 40, font: 14) { answer(c, revert: false) }
-                    CapsuleButton(title: "Revenir", symbol: "arrow.uturn.backward", kind: .secondary, height: 40, font: 14) { answer(c, revert: true) }
+                    CapsuleButton(title: "Garder", symbol: "checkmark", kind: .secondary, height: TVLayout.size(40, tv: 72), font: TVLayout.size(14, tv: 23)) { answer(c, revert: false) }
+                    CapsuleButton(title: "Revenir", symbol: "arrow.uturn.backward", kind: .secondary, height: TVLayout.size(40, tv: 72), font: TVLayout.size(14, tv: 23)) { answer(c, revert: true) }
                 }
             case .failure(.tooShort):
-                Text("Comparaison en attente : il faut une partie d'au moins 90 s avant et après le changement.").font(Theme.body(11)).foregroundStyle(Theme.dim)
+                Text("Comparaison en attente : il faut une partie d'au moins 90 s avant et après le changement.").font(Theme.body(TVLayout.size(11, tv: 20))).foregroundStyle(Theme.dim)
             case .failure(.otherBuild):
-                Text("Pas de comparaison : le jeu a été reconstruit entre les deux parties (mise à jour ou autre moteur).").font(Theme.body(11)).foregroundStyle(Theme.dim)
+                Text("Pas de comparaison : le jeu a été reconstruit entre les deux parties (mise à jour ou autre moteur).").font(Theme.body(TVLayout.size(11, tv: 20))).foregroundStyle(Theme.dim)
             case .failure(.otherMods):
-                Text("Pas de comparaison : les mods ont changé entre les deux parties.").font(Theme.body(11)).foregroundStyle(Theme.dim)
+                Text("Pas de comparaison : les mods ont changé entre les deux parties.").font(Theme.body(TVLayout.size(11, tv: 20))).foregroundStyle(Theme.dim)
             default:
                 EmptyView()
             }
@@ -882,7 +888,7 @@ struct GameSettingsCard: View {
                     let cap = b.fps == "auto" ? String(localized: "fps du jeu") : String(localized: "\(b.fps) i/s")
                     return String(localized: "\(cap) ≈ \(String(format: "%.0f", b.perHour)) %/h (n = \(b.sessions))")
                 }
-                Text(String(localized: "Batterie mesurée sur tes parties : \(parts.joined(separator: " · "))")).font(Theme.body(11)).foregroundStyle(Theme.dim)
+                Text(String(localized: "Batterie mesurée sur tes parties : \(parts.joined(separator: " · "))")).font(Theme.body(TVLayout.size(11, tv: 20))).foregroundStyle(Theme.dim)
             }
         }
     }
@@ -909,7 +915,7 @@ struct GameSettingsCard: View {
 
     private func subHeader(_ title: LocalizedStringKey) -> some View {
         Text(title)
-            .font(Theme.body(11, .semibold))
+            .font(Theme.body(TVLayout.size(11, tv: 20), .semibold))
             .foregroundStyle(gameAccent)
             .textCase(.uppercase)
             .padding(.top, 4)
@@ -1037,7 +1043,7 @@ struct GameSettingsCard: View {
                     key: "res_trickle", fallback: "auto", [("auto", "Auto"), ("0", "0"), ("1", "1"), ("2", "2"), ("4", "4")])
             }
         }
-        .padding(16)
+        .padding(TVLayout.size(16, tv: 34))
     }
 
     private var experimentalSection: some View {
@@ -1046,14 +1052,14 @@ struct GameSettingsCard: View {
         return VStack(alignment: .leading, spacing: 16) {
             Label("Options expérimentales ou à gain non mesuré : peuvent provoquer des artefacts, ralentir le jeu ou augmenter la chauffe.",
                   systemImage: "exclamationmark.triangle.fill")
-                .font(Theme.body(11, .medium))
+                .font(Theme.body(TVLayout.size(11, tv: 20), .medium))
                 .foregroundStyle(Theme.warn)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(10)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.warn.opacity(0.12)))
 
-            LazyVGrid(columns: cols, spacing: 8) {
+            LazyVGrid(columns: cols, spacing: TVLayout.size(8, tv: 18)) {
                 ForEach(ProfilePicker.experimentalProfiles, id: \.key) { p in
                     let on = currentPreset == p.key
                     Button {
@@ -1064,11 +1070,11 @@ struct GameSettingsCard: View {
                         refresh += 1
                     } label: {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(p.title).font(Theme.body(13, .semibold)).foregroundStyle(on ? Theme.warn : Theme.text)
-                            Text(p.line).font(Theme.body(10)).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
+                            Text(p.title).font(Theme.body(TVLayout.size(13, tv: 24), .semibold)).foregroundStyle(on ? Theme.warn : Theme.text)
+                            Text(p.line).font(Theme.body(TVLayout.size(10, tv: 19))).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
                         }
-                        .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
-                        .padding(.horizontal, 10).padding(.vertical, 8)
+                        .frame(maxWidth: .infinity, minHeight: TVLayout.size(52, tv: 150), alignment: .topLeading)
+                        .padding(.horizontal, TVLayout.size(10, tv: 20)).padding(.vertical, TVLayout.size(8, tv: 18))
                         .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(on ? Theme.warn.opacity(0.14) : Theme.ground))
                         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(on ? Theme.warn.opacity(0.7) : Theme.line))
                     }
@@ -1136,29 +1142,29 @@ struct GameSettingsCard: View {
                 key: "fps_hold", fallback: "1", [("1", "Oui"), ("0", "Non")])
             if !feats.hasRuntimeFile {
                 Text("Lancez le jeu une fois pour détecter automatiquement ses effets GPU compatibles (bloom, cubemaps, ombres, tessellation…).")
-                    .font(Theme.body(11))
+                    .font(Theme.body(TVLayout.size(11, tv: 20)))
                     .foregroundStyle(Theme.muted)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.top, 4)
             }
         }
-        .padding(16)
+        .padding(TVLayout.size(16, tv: 34))
     }
 
     @ViewBuilder private var adviceBlock: some View {
         if let advice {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(alignment: .top, spacing: 10) {
-                    Image(systemName: "sparkles").font(.system(size: 15, weight: .medium)).foregroundStyle(gameAccent).frame(width: 22)
+                    Image(systemName: "sparkles").font(.system(size: TVLayout.size(15, tv: 26), weight: .medium)).foregroundStyle(gameAccent).frame(width: TVLayout.size(22, tv: 36))
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(advice.title).font(Theme.body(15, .semibold)).foregroundStyle(Theme.text)
-                        Text(advice.detail).font(Theme.body(12)).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
+                        Text(advice.title).font(Theme.body(TVLayout.size(15, tv: 26), .semibold)).foregroundStyle(Theme.text)
+                        Text(advice.detail).font(Theme.body(TVLayout.size(12, tv: 21))).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
                     }
                     Spacer(minLength: 0)
                 }
                 Text("C'est un essai : après une partie d'au moins 90 s, l'app compare avec la précédente et te propose de garder ou de revenir.")
-                    .font(Theme.body(11)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
-                CapsuleButton(title: "Essayer ce conseil", symbol: "checkmark", kind: .secondary, height: 40, font: 14) {
+                    .font(Theme.body(TVLayout.size(11, tv: 20))).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
+                CapsuleButton(title: "Essayer ce conseil", symbol: "checkmark", kind: .secondary, height: TVLayout.size(40, tv: 72), font: TVLayout.size(14, tv: 23)) {
                     let line = QualityAdvisor.apply(advice, to: id)
                     let wrote = advice.rows.allSatisfy { GameSettingsFile.value(id, $0.key) == $0.value }
                     if wrote {
@@ -1169,12 +1175,12 @@ struct GameSettingsCard: View {
                 }
                 .accessibilityIdentifier("advice-apply")
             }
-            .padding(16)
+            .padding(TVLayout.size(16, tv: 34))
             .background(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous).fill(Theme.surface))
         }
         if let feedback {
             Label(feedback.text, systemImage: feedback.ok ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
-                .font(Theme.body(12, .medium)).foregroundStyle(feedback.ok ? Theme.ok : Theme.error)
+                .font(Theme.body(TVLayout.size(12, tv: 21), .medium)).foregroundStyle(feedback.ok ? Theme.ok : Theme.error)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
