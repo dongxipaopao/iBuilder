@@ -608,7 +608,7 @@ final class IPAExport: ObservableObject {
         // rendition that somehow renders blank can fall back to it.
         let original = image
         let dir = FileManager.default.temporaryDirectory
-        func draw(into ctx: CGContext, width: Int, height: Int, fitWhole: Bool = false) {
+        func draw(into ctx: CGContext, width: Int, height: Int, fitWhole: Bool = true) {
             ctx.interpolationQuality = .high
             // Opaque ground first: a transparent/white source can never render as a white tile.
             ctx.setFillColor(red: 0.07, green: 0.07, blue: 0.10, alpha: 1)
@@ -617,7 +617,7 @@ final class IPAExport: ObservableObject {
                 let w = CGFloat(image.width), h = CGFloat(image.height)
                 let tw = CGFloat(width), th = CGFloat(height)
                 if fitWhole {
-                    // Top Shelf (0.3.48): the whole art, never cropped --
+                    // Icons and Top Shelf (0.3.48): the whole art, never cropped --
                     // aspect-fit centred, and the bands the fit leaves are
                     // filled by mirroring the art's own edges outward, so
                     // the banner stays one continuous layer edge to edge
@@ -714,8 +714,7 @@ final class IPAExport: ObservableObject {
                                              bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
                                              bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue
                                                  | CGBitmapInfo.byteOrder32Little.rawValue) else { return false }
-                   draw(into: ctx, width: width, height: height,
-                        fitWhole: Double(width) / Double(max(1, height)) > 2.4)
+                   draw(into: ctx, width: width, height: height)
                    return true
                }
                return ok ? pixels : nil
