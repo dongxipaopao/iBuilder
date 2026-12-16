@@ -696,7 +696,7 @@ struct DeleteAndUpdate: ViewModifier {
             let scoped = url.startAccessingSecurityScopedResource()
             defer { if scoped { url.stopAccessingSecurityScopedResource() } }
             let name = url.lastPathComponent
-            guard ["nsp", "xci", "nsz"].contains(url.pathExtension.lowercased()) else { refused.append(String(localized: "\(name) (pas un .nsp, .xci ou .nsz)")); continue }
+            guard ["nsp", "xci", "nsz", "xcz"].contains(url.pathExtension.lowercased()) else { refused.append(String(localized: "\(name) (pas un .nsp, .xci, .nsz ou .xcz)")); continue }
             // the name's [ID] first, else what the file's metas say: an update with no id in its name is an update, not a refused DLC
             let nameTid = FolderScan.titleId(in: name)
             let meta = nameTid == nil ? Engine.readContentMetas(path: url.path).flatMap(PackageMetaLogic.primary) : nil
