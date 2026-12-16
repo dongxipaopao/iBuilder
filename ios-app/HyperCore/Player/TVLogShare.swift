@@ -259,6 +259,17 @@ final class TVLogShareServer: @unchecked Sendable {
         }
     }
 
+    /// Every dynamic string spliced into the page is HTML-escaped (0.3.47, same fix as the
+    /// QR upload page): the file name carries the game name, and a raw "<...>" in it would be
+    /// read as markup and could swallow the download button.
+    private static func htmlEscaped(_ text: String) -> String {
+        text.replacingOccurrences(of: "&", with: "&amp;")
+            .replacingOccurrences(of: "<", with: "&lt;")
+            .replacingOccurrences(of: ">", with: "&gt;")
+            .replacingOccurrences(of: "\"", with: "&quot;")
+            .replacingOccurrences(of: "'", with: "&#39;")
+    }
+
     private static func page(fileName: String, title: String, downloadName: String, buttonText: String, note: String) -> String {
         """
         <!DOCTYPE html>
@@ -266,7 +277,7 @@ final class TVLogShareServer: @unchecked Sendable {
         <head>
         <meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1">
-        <title>下载\(title)</title>
+        <title>下载\(htmlEscaped(title))</title>
         <style>
         body { font-family: -apple-system, system-ui, sans-serif; margin: 32px 24px; background: #101014; color: #f2f2f7; text-align: center; }
         h1 { font-size: 22px; }
@@ -275,10 +286,10 @@ final class TVLogShareServer: @unchecked Sendable {
         </style>
         </head>
         <body>
-        <h1>\(title)</h1>
-        <p>\(fileName)</p>
-        <a class="btn" href="\(downloadName)" download>\(buttonText)</a>
-        <p>\(note)</p>
+        <h1>\(htmlEscaped(title))</h1>
+        <p>\(htmlEscaped(fileName))</p>
+        <a class="btn" href="\(htmlEscaped(downloadName))" download>\(htmlEscaped(buttonText))</a>
+        <p>\(htmlEscaped(note))</p>
         </body>
         </html>
         """
