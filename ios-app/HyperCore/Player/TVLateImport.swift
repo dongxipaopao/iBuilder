@@ -2,7 +2,8 @@ import Foundation
 import SwiftUI
 import UIKit
 
-/// Late import on an exported tvOS player: save / cheats / DLC / prod.keys / cover, after the game is already
+/// Late import on an exported tvOS player: save / cheats / DLC / prod.keys / cover / shader pack / game
+/// container files, after the game is already
 /// installed on the TV. The phone scans the QR code, picks the kind and the file, and the upload lands
 /// through the same dropzone server as RomFS.img. Everything applies at the next game launch (the game
 /// is not running while this page is up); nothing already installed is touched beyond the imported kind:
@@ -24,13 +25,19 @@ final class TVLateImportModel: ObservableObject {
     @Published private(set) var urlString: String?
 
     private let game: GameEntry
+    /// The kind the page opens on (the shader card opens it on "shader", the prod.keys button on "keys",
+    /// a missing-container button on "container"); nil: the generic page, opening on "save" as before.
+    private let initialKind: String?
     private var server: TVRomfsDropzoneServer?
     private var viewActive = false
     private var localIP: String?
 
     private static var stagingURL: URL { Engine.documents.appendingPathComponent("late-import.tmp") }
 
-    init(game: GameEntry) { self.game = game }
+    init(game: GameEntry, initialKind: String? = nil) {
+        self.game = game
+        self.initialKind = initialKind
+    }
 
     var busy: Bool { phase == .receiving || phase == .installing }
     var fraction: Double { total > 0 ? min(1, Double(received) / Double(total)) : 0 }
@@ -64,18 +71,31 @@ final class TVLateImportModel: ObservableObject {
         }
         localIP = ip
         var config = TVRomfsDropzoneServer.Config()
-        config.extensions = ["zip", "txt", "nsp", "xci", "nsz", "xcz", "keys", "jpg", "jpeg", "png", "webp", "heic", "heif"]
-        config.title = "导入存档 / 金手指 / DLC / 封面"
-        config.blurb = "先选类型，再选文件。导入完成后重启游戏即生效（封面返回主页即显示）。存档选 .zip、或单个存档文件（如 MUD64.8，不用先压缩）；金手指选 .zip 或 <build id>.txt；DLC 选 .nsp/.xci；prod.keys 选 prod.keys；封面选 .jpg/.png 图片，建议高清宽图。"
+        config.extensions = ["zip", "txt", "nsp", "xci", "nsz", "xcz", "nup", "keys", "tar", "jpg", "jpeg", "png", "webp", "heic", "heif"]
+        if initialKind == "shader" {
+            let tid = (ExportedGame.titleId ?? game.id).uppercased()
+            config.title = "导入着色器包"
+            config.blurb = "选择手机 iBuilderNX 的 Exports 文件夹里的 \(tid).shaders.tar 上传。上传完成后电视会自动安装着色器包，返回游戏主页即可开始游戏，不用重启电视。"
+        } else {
+            config.title = "导入存档 / 金手指 / DLC / 着色器包 / 封面"
+            config.blurb = "先选类型，再选文件。导入完成后重启游戏即生效（封面返回主页即显示，着色器包安装完返回主页即可玩）。存档选 .zip、或单个存档文件（如 MUD64.8，不用先压缩）；金手指选 .zip 或 <build id>.txt；DLC 选 .nsp/.xci；prod.keys 选 prod.keys；着色器包选 <title id>.shaders.tar；游戏文件选主页提示缺失的 .nsp/.xci 文件；封面选 .jpg/.png 图片，建议高清宽图。"
+        }
         config.button = "选择文件"
-        config.kindOptions = [
+        var kinds: [(String, String)] = [
             ("save", "存档（.zip 或单个存档文件）"),
             ("cheat", "金手指（.zip 或 .txt）"),
             ("dlc", "DLC（.nsp / .xci）"),
             ("keys", "prod.keys"),
+            ("shader", "着色器包（.shaders.tar）"),
+            ("container", "游戏文件（.nsp / .xci 容器）"),
             ("cover", "封面（.jpg / .png 图片）"),
         ]
-        config.refusedText = "存档可选任意存档文件或 .zip；其它类型只接受 .txt / .nsp / .xci / .nsz / .xcz / prod.keys / .jpg / .png 封面图片。"
+        // Open on the kind the TV button asked for: it is the page's first (preselected) option.
+        if let initialKind, let i = kinds.firstIndex(where: { $0.0 == initialKind }), i > 0 {
+            kinds.insert(kinds.remove(at: i), at: 0)
+        }
+        config.kindOptions = kinds
+        config.refusedText = "存档可选任意存档文件或 .zip；其它类型只接受 .txt / .nsp / .xci / .nsz / .xcz / prod.keys / .shaders.tar 着色器包 / .jpg / .png 封面图片。"
         let server = TVRomfsDropzoneServer(stagingFile: Self.stagingURL, config: config)
         server.acceptCheck = { [weak self] size in
             guard let self else { return nil }
@@ -228,6 +248,64 @@ final class TVLateImportModel: ObservableObject {
             return CoverUpload.write(data, titleID: game.id)
                 ? (true, "封面已更新，返回游戏主页即显示。电视桌面图标 / TopShelf 是安装包里的图片，运行时改不了；要换它需在手机换封面后重新导出、覆盖安装（存档和 RomFS 保留）。")
                 : (false, "这张图片读不出来，换一张 .jpg / .png 试试。")
+        case "shader":
+            // The pack the export left beside the IPA: same name/title checks as the iOS picker
+            // (`PlayerShaderPack.importPack`), then the staging file is moved (renamed, no second
+            // copy) to the exact place the boot looks for and unpacked by the same installer.
+            guard ShaderPackTransfer.isPackFileName(filename) else {
+                return (false, "着色器包文件名须为 <title id>.shaders.tar。")
+            }
+            guard let tid = ExportedGame.titleId, let dest = ExportedGame.packTarURL else {
+                return (false, "这个导出包不完整：没有游戏信息。")
+            }
+            guard String(filename.prefix(16)).uppercased() == tid.uppercased() else {
+                return (false, "这是另一个游戏的着色器包，需要 \(tid.uppercased()).shaders.tar。")
+            }
+            let size = (try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize).flatMap { Int64($0) } ?? 0
+            // The staging file already occupies the pack's size; unpacking needs roughly that much
+            // again (the omitted library's recorded size when the export knew it), plus a margin.
+            let unpackBytes = max(size, ExportedGame.omittedShaderBytes)
+            if unpackBytes > 0, Engine.freeBytes >= 0, Engine.freeBytes < unpackBytes + (256 << 20) {
+                return (false, "电视空间不足：安装着色器包还需约 \(byteText(unpackBytes)) 空间。")
+            }
+            do {
+                try? fm.removeItem(at: dest)
+                try fm.moveItem(at: file, to: dest)
+            } catch {
+                return (false, "着色器包保存失败：\(error.localizedDescription)")
+            }
+            // On failure the tar stays in Documents (`.tarWaiting`): the home card then offers to
+            // install it again, exactly as after a picker import on iOS.
+            if let why = ExportedGame.installShaderPack() {
+                return (false, "着色器包已收到，但安装失败：\(why) 返回游戏主页后可重试安装。")
+            }
+            guard ExportedGame.shaderLibrary() == .ready else {
+                return (false, "着色器包已安装，但这个游戏找不到它的着色器库：请用同一版本 iBuilder 重新导出着色器包。")
+            }
+            return (true, "着色器包已导入并安装，返回游戏主页即可开始游戏。")
+        case "container":
+            // A game file the light export referenced instead of carrying (manifest `containers`):
+            // matched by file name against that list, landed at its exact Documents path, the same
+            // place the iOS picker import puts it.
+            let containers = (ExportedGame.manifest?["containers"] ?? "")
+                .split(separator: ";").map(String.init).filter { !$0.isEmpty }
+            guard let rel = containers.first(where: {
+                URL(fileURLWithPath: $0).lastPathComponent.caseInsensitiveCompare(filename) == .orderedSame
+            }), !rel.contains("..") else {
+                let want = containers.map { URL(fileURLWithPath: $0).lastPathComponent }.joined(separator: "、")
+                return (false, want.isEmpty
+                    ? "这个游戏不需要另外导入游戏文件。"
+                    : "这个文件不在需要的游戏文件清单里，需要：\(want)。")
+            }
+            let dest = Engine.documents.appendingPathComponent(rel)
+            do {
+                try fm.createDirectory(at: dest.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try? fm.removeItem(at: dest)
+                try fm.moveItem(at: file, to: dest)
+            } catch {
+                return (false, "游戏文件保存失败：\(error.localizedDescription)")
+            }
+            return (true, "游戏文件已导入（\(filename)），返回游戏主页即可。")
         default:
             return (false, "未知导入类型：\(kind)")
         }
@@ -246,16 +324,18 @@ final class TVLateImportModel: ObservableObject {
 
 struct TVLateImportView: View {
     let game: GameEntry
+    var initialKind: String? = nil
     let onClose: () -> Void
 
     @StateObject private var model: TVLateImportModel
     @State private var qrImage: UIImage?
     @FocusState private var closeFocused: Bool
 
-    init(game: GameEntry, onClose: @escaping () -> Void) {
+    init(game: GameEntry, initialKind: String? = nil, onClose: @escaping () -> Void) {
         self.game = game
+        self.initialKind = initialKind
         self.onClose = onClose
-        _model = StateObject(wrappedValue: TVLateImportModel(game: game))
+        _model = StateObject(wrappedValue: TVLateImportModel(game: game, initialKind: initialKind))
     }
 
     var body: some View {
@@ -268,10 +348,12 @@ struct TVLateImportView: View {
                             .font(Theme.display(40))
                             .foregroundStyle(Theme.text)
                             .lineLimit(1)
-                        Text(verbatim: "导入存档 / 金手指 / DLC / 封面")
+                        Text(verbatim: initialKind == "shader" ? "导入着色器包" : "导入存档 / 金手指 / DLC / 着色器包 / 封面")
                             .font(Theme.body(22, .semibold))
                             .foregroundStyle(Theme.text)
-                        Text(verbatim: "手机扫码，先选类型再选文件。导入一次，重启游戏即生效；不影响已安装的游戏和其它内容。")
+                        Text(verbatim: initialKind == "shader"
+                             ? "手机扫码，选择 \((ExportedGame.titleId ?? game.id).uppercased()).shaders.tar 上传。安装完成后返回主页即可开始游戏；不影响已安装的游戏、存档和 RomFS。"
+                             : "手机扫码，先选类型再选文件。导入一次，重启游戏即生效（着色器包安装完返回主页即可玩）；不影响已安装的游戏和其它内容。")
                             .font(Theme.body(18))
                             .foregroundStyle(Theme.muted)
                             .fixedSize(horizontal: false, vertical: true)
