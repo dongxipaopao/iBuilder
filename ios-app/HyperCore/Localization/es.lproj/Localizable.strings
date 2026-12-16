@@ -2288,3 +2288,10 @@
 "%lld fichiers envoyés dans le même dossier." = "%lld archivos enviados a la misma carpeta.";
 "« Enregistrer » et « Envoyer » emportent l'IPA et RomFS.img ensemble, dans le même dossier." = "«Guardar» y «Enviar» llevan el IPA y RomFS.img juntos, a la misma carpeta.";
 "Fichiers enregistrés dans Fichiers." = "Archivos guardados en Archivos.";
+"1 jeu du serveur ignoré : sa charge utile n'est pas un .nsp, .xci, .nsz, .xcz ou .nup." = "1 juego del servidor ignorado: su carga útil no es un .nsp, .xci, .nsz, .xcz o .nup.";
+"%lld jeux du serveur ignorés : leur charge utile n'est pas un .nsp, .xci, .nsz, .xcz ou .nup." = "%lld juegos del servidor ignorados: su carga útil no es un .nsp, .xci, .nsz, .xcz o .nup.";
+"Ajoute un .nsp, .xci, .nsz, .xcz ou .nup avec le « + », ou configure WebDAV, un NAS ou iCloud dans Réglages : ses jeux s'affichent ici." = "Añade un .nsp, .xci, .nsz, .xcz o .nup con «+», o configura WebDAV, un NAS o iCloud en Ajustes para ver sus juegos aquí.";
+"Ajoute un .nsp, .xci, .nsz, .xcz ou .nup avec le « + », ou télécharge un jeu depuis l'onglet Transferts." = "Añade un .nsp, .xci, .nsz, .xcz o .nup con «+», o descarga un juego desde la pestaña Transferencias.";
+"Aucun fichier de jeu : ce dossier ne contient ni .nsp, .xci, .nsz, .xcz ou .nup, ni à sa racine ni un dossier plus bas." = "Ningún archivo de juego: esta carpeta no contiene ningún .nsp, .xci, .nsz, .xcz o .nup, ni en la raíz ni en una subcarpeta.";
+"Aucun fichier. Dépose un .nup, .nsp, .xci, .nsz ou .xcz dans games/ : la chaîne le lit elle-même, et le RomFS d'un .nsp/.xci y reste (DirectArchive)." = "Ningún archivo. Suelta un .nup, .nsp, .xci, .nsz o .xcz en games/: la cadena lo lee ella misma, y el RomFS de un .nsp/.xci se queda ahí (DirectArchive).";
+"Les jeux (.nsp, .xci, .nsz, .xcz, .nup) de ces sources s'affichent dans la bibliothèque, grisés tant que tu ne les as pas téléchargés. Rien n'est contacté tant que tu n'ajoutes rien." = "Los juegos (.nsp, .xci, .nsz, .xcz, .nup) de estas fuentes aparecen en la biblioteca, en gris hasta que los descargues. No se contacta con nada mientras no añadas nada.";
