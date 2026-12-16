@@ -111,12 +111,12 @@ enum Storage {
         let docs = Engine.documents
         let gamesDir = docs.appendingPathComponent("games")
 
-        // 1. Games (.nsp/.xci/.nsz/.nup)
+        // 1. Games (.nsp/.xci/.nsz/.xcz/.nup)
         var gameEntries: [GameBreakdownEntry] = []
         let gameFiles = (try? fm.contentsOfDirectory(at: gamesDir, includingPropertiesForKeys: [.isDirectoryKey], options: [.skipsHiddenFiles])) ?? []
         for url in gameFiles {
             let ext = url.pathExtension.lowercased()
-            guard ["nsp", "xci", "nsz", "nup"].contains(ext) else { continue }
+            guard ["nsp", "xci", "nsz", "xcz", "nup"].contains(ext) else { continue }
             let sz = entrySize(url)
             guard sz > 0 else { continue }
             let base = url.deletingPathExtension().lastPathComponent
