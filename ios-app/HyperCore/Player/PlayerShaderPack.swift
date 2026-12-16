@@ -132,6 +132,9 @@ final class PlayerShaderPack: ObservableObject {
 /// The card of `PlayerHome` that asks for the pack. Shown while the export has no library, with an always-visible progress bar.
 struct PlayerShaderCard: View {
     @ObservedObject var pack: PlayerShaderPack
+    /// tvOS only: opens the QR upload page (`TVLateImportView` on its shader kind). A TV has no Files
+    /// picker (`SafeFileImporter` is a no-op there), so the import button must never just set `picking`.
+    var onTVImport: (() -> Void)? = nil
     @State private var picking = false
     @State private var importError: String?
     @Environment(\.gameAccent) private var gameAccent
@@ -241,13 +244,14 @@ struct PlayerShaderCard: View {
                 .accessibilityIdentifier("player-shader-install")
             }
             CapsuleButton(
-                title: "Importer le pack de shaders…",
+                title: ExportedGame.isTVPlayer ? Text(verbatim: "扫码导入着色器包…") : Text("Importer le pack de shaders…"),
                 symbol: "square.and.arrow.down",
                 kind: pack.library == .tarWaiting ? .secondary : .primary,
                 height: 42,
                 font: 14
             ) {
-                picking = true
+                if ExportedGame.isTVPlayer, let onTVImport { onTVImport() }
+                else { picking = true }
             }
             .accessibilityIdentifier("player-shader-import")
         }
@@ -267,6 +271,11 @@ struct PlayerShaderCard: View {
 
     private var how: String {
         let id = ExportedGame.titleId?.uppercased() ?? ""
+        if ExportedGame.isTVPlayer {
+            return pack.library == .tarWaiting
+                ? "着色器包 «\(id).shaders.tar» 已在电视里：点安装即可。"
+                : "电视没有文件选择器：点「扫码导入着色器包」，用手机扫码，把手机 iBuilderNX 的 Exports 文件夹里的 «\(id).shaders.tar» 上传到电视，电视会自动安装。"
+        }
         return pack.library == .tarWaiting
             ? String(localized: "Le pack « \(id).shaders.tar » est dans cette app : installe-le.")
             : String(localized: "Cette app ne peut pas les traduire elle-même. Le fichier « \(id).shaders.tar » est dans iBuilderNX : Fichiers › Sur mon \(DeviceCompat.deviceWord) › iBuilderNX › Exports › \(ExportedGame.companionFolder ?? id). Importe-le ici, ou dépose-le dans Fichiers › Sur mon \(DeviceCompat.deviceWord) › cette app.")
