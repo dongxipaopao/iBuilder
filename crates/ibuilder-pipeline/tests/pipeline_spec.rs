@@ -1541,6 +1541,18 @@ fn the_alias_region_from_the_address_space() {
     fx.mem.set_address_space(space(64 * G, 64 * G, false));
     assert_eq!(set_alias_size(&fx.ctx), Some(48 * G as i128));
     assert_eq!(fx.env.get("DM_ALIAS_SIZE"), Some(format!("{:#x}", 48 * G)));
+    // tvOS host does not expand from DM_ALIAS_SIZE alone: profile.tsv and DM_PROF_ overrides carry the grown alias/reserve
+    assert_eq!(fx.env.get("DM_PROF_MEM_ALIAS"), Some(format!("{:#x}", 48 * G)));
+    assert_eq!(
+        fx.env.get("DM_PROF_MEM_RESERVE"),
+        Some("0xc28000000".to_string())
+    );
+    let profile = fs::read_to_string(fx.p("profile.tsv")).unwrap();
+    assert!(
+        profile.contains("mem_alias\t0xc00000000")
+            && profile.contains("mem_reserve\t0xc28000000"),
+        "{profile}"
+    );
     fx.log.clear();
     check_address_space(&fx.ctx);
     assert!(
