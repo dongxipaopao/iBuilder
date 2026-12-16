@@ -2288,3 +2288,10 @@
 "%lld fichiers envoyés dans le même dossier." = "%lld files sent to the same folder.";
 "« Enregistrer » et « Envoyer » emportent l'IPA et RomFS.img ensemble, dans le même dossier." = "“Save” and “Send” take the IPA and RomFS.img together, into the same folder.";
 "Fichiers enregistrés dans Fichiers." = "Files saved to Files.";
+"1 jeu du serveur ignoré : sa charge utile n'est pas un .nsp, .xci, .nsz, .xcz ou .nup." = "1 server game skipped: its payload is not a .nsp, .xci, .nsz, .xcz or .nup.";
+"%lld jeux du serveur ignorés : leur charge utile n'est pas un .nsp, .xci, .nsz, .xcz ou .nup." = "%lld server games skipped: their payload is not a .nsp, .xci, .nsz, .xcz or .nup.";
+"Ajoute un .nsp, .xci, .nsz, .xcz ou .nup avec le « + », ou configure WebDAV, un NAS ou iCloud dans Réglages : ses jeux s'affichent ici." = "Add an .nsp, .xci, .nsz, .xcz, or .nup with '+', or configure WebDAV, a NAS or iCloud in Settings to show its games here.";
+"Ajoute un .nsp, .xci, .nsz, .xcz ou .nup avec le « + », ou télécharge un jeu depuis l'onglet Transferts." = "Add an .nsp, .xci, .nsz, .xcz, or .nup with '+', or download a game from the Transfers tab.";
+"Aucun fichier de jeu : ce dossier ne contient ni .nsp, .xci, .nsz, .xcz ou .nup, ni à sa racine ni un dossier plus bas." = "No game file: this folder contains no .nsp, .xci, .nsz, .xcz or .nup, neither at its root nor in a subfolder.";
+"Aucun fichier. Dépose un .nup, .nsp, .xci, .nsz ou .xcz dans games/ : la chaîne le lit elle-même, et le RomFS d'un .nsp/.xci y reste (DirectArchive)." = "No file. Drop a .nup, .nsp, .xci, .nsz or .xcz into games/: the chain reads it itself, and the RomFS of a .nsp/.xci stays inside it (DirectArchive).";
+"Les jeux (.nsp, .xci, .nsz, .xcz, .nup) de ces sources s'affichent dans la bibliothèque, grisés tant que tu ne les as pas téléchargés. Rien n'est contacté tant que tu n'ajoutes rien." = "Games (.nsp, .xci, .nsz, .xcz, .nup) from these sources show in the library, grayed out until you download them. Nothing is contacted until you add something.";
