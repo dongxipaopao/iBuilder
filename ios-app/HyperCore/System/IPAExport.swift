@@ -608,7 +608,7 @@ final class IPAExport: ObservableObject {
         // rendition that somehow renders blank can fall back to it.
         let original = image
         let dir = FileManager.default.temporaryDirectory
-        func draw(into ctx: CGContext, width: Int, height: Int) {
+        func draw(into ctx: CGContext, width: Int, height: Int, fitWhole: Bool = false) {
             ctx.interpolationQuality = .high
             // Opaque ground first: a transparent/white source can never render as a white tile.
             ctx.setFillColor(red: 0.07, green: 0.07, blue: 0.10, alpha: 1)
@@ -616,14 +616,50 @@ final class IPAExport: ObservableObject {
             if let image {
                 let w = CGFloat(image.width), h = CGFloat(image.height)
                 let tw = CGFloat(width), th = CGFloat(height)
-                // Single layer, aspect-fill (0.3.44): the art is scaled
-                // until it covers the whole rendition edge to edge --
-                // left/right filled, centre-cropped on the long axis,
-                // never stretched. 0.3.40's aspect-fit Top Shelf drew a
-                // dimmed filled copy behind the fitted art, which read
-                // as two stacked layers on the TV; that is gone.
-                let scale = max(tw / w, th / h)
-                ctx.draw(image, in: CGRect(x: (tw - w * scale) / 2, y: (th - h * scale) / 2, width: w * scale, height: h * scale))
+                if fitWhole {
+                    // Top Shelf (0.3.48): the whole art, never cropped --
+                    // aspect-fit centred, and the bands the fit leaves are
+                    // filled by mirroring the art's own edges outward, so
+                    // the banner stays one continuous layer edge to edge
+                    // (no dimmed copy behind, the two-layer look rejected
+                    // in 0.3.44; no centre-crop eating the title either).
+                    let scale = min(tw / w, th / h)
+                    let dw = w * scale, dh = h * scale
+                    let x0 = (tw - dw) / 2, y0 = (th - dh) / 2
+                    // Mirrored tiles either side / above-below until the
+                    // rendition is covered; odd tiles flip at the seam.
+                    let nx = dw > 0 ? Int(ceil(tw / dw)) : 0
+                    let ny = dh > 0 ? Int(ceil(th / dh)) : 0
+                    for i in -nx...nx {
+                        for j in -ny...ny {
+                            if i == 0 && j == 0 { continue }
+                            if dw >= tw - 0.5 && i != 0 { continue }
+                            if dh >= th - 0.5 && j != 0 { continue }
+                            ctx.saveGState()
+                            var rx = x0 + CGFloat(i) * dw
+                            var ry = y0 + CGFloat(j) * dh
+                            if i % 2 != 0 {
+                                // Flip the neighbouring tile about the seam
+                                // at x0 + i*dw into this tile's span.
+                                ctx.translateBy(x: 2 * (x0 + CGFloat(i) * dw), y: 0)
+                                ctx.scaleBy(x: -1, y: 1)
+                                rx = x0 + CGFloat(i - 1) * dw
+                            }
+                            if j % 2 != 0 {
+                                ctx.translateBy(x: 0, y: 2 * (y0 + CGFloat(j) * dh))
+                                ctx.scaleBy(x: 1, y: -1)
+                                ry = y0 + CGFloat(j - 1) * dh
+                            }
+                            ctx.draw(image, in: CGRect(x: rx, y: ry, width: dw, height: dh))
+                            ctx.restoreGState()
+                        }
+                    }
+                    ctx.draw(image, in: CGRect(x: x0, y: y0, width: dw, height: dh))
+                } else {
+                    // Icons: single layer, aspect-fill (0.3.44), centre-cropped.
+                    let scale = max(tw / w, th / h)
+                    ctx.draw(image, in: CGRect(x: (tw - w * scale) / 2, y: (th - h * scale) / 2, width: w * scale, height: h * scale))
+                }
             } else {
                 // No usable cover anywhere: a generated tile (initials on a colour), never blank.
                 let colours: [(CGFloat, CGFloat, CGFloat)] = [(0.42, 0.29, 0.85), (0.85, 0.20, 0.18), (0.18, 0.70, 0.63),
@@ -648,11 +684,11 @@ final class IPAExport: ObservableObject {
                 }
             }
         }
-        func png(_ width: Int, _ height: Int, _ name: String) -> URL? {
+        func png(_ width: Int, _ height: Int, _ name: String, fitWhole: Bool = false) -> URL? {
             let space = CGColorSpaceCreateDeviceRGB()
             guard let ctx = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
                                       space: space, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return nil }
-            draw(into: ctx, width: width, height: height)
+            draw(into: ctx, width: width, height: height, fitWhole: fitWhole)
             guard let out = ctx.makeImage() else { return nil }
             // Non-blank check: a rendition that rendered blank (all white,
             // transparent or black) must never ship -- the TV shows it as a
@@ -678,7 +714,8 @@ final class IPAExport: ObservableObject {
                                              bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
                                              bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue
                                                  | CGBitmapInfo.byteOrder32Little.rawValue) else { return false }
-                   draw(into: ctx, width: width, height: height)
+                   draw(into: ctx, width: width, height: height,
+                        fitWhole: Double(width) / Double(max(1, height)) > 2.4)
                    return true
                }
                return ok ? pixels : nil
@@ -691,8 +728,8 @@ final class IPAExport: ObservableObject {
             icon3x: png(180, 180, "GameIcon60x60@3x.png"),
             iconTV: png(400, 240, "GameIconTV.png"),
             iconTV2x: png(800, 480, "GameIconTV@2x.png"),
-            topShelf: png(1920, 720, "TopShelf.png"),
-            topShelfWide: png(2320, 720, "TopShelfWide.png"),
+            topShelf: png(1920, 720, "TopShelf.png", fitWhole: true),
+            topShelfWide: png(2320, 720, "TopShelfWide.png", fitWhole: true),
             assetsCar: assetsCar)
     }
     /// Auto HD wide art for the Top Shelf (0.3.39): the Switch icon is only
