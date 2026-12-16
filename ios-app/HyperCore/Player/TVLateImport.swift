@@ -78,16 +78,16 @@ final class TVLateImportModel: ObservableObject {
             config.blurb = "选择手机 iBuilderNX 的 Exports 文件夹里的 \(tid).shaders.tar 上传。上传完成后电视会自动安装着色器包，返回游戏主页即可开始游戏，不用重启电视。"
         } else {
             config.title = "导入存档 / 金手指 / DLC / 着色器包 / 封面"
-            config.blurb = "先选类型，再选文件。导入完成后重启游戏即生效（封面返回主页即显示，着色器包安装完返回主页即可玩）。存档选 .zip、或单个存档文件（如 MUD64.8，不用先压缩）；金手指选 .zip 或 <build id>.txt；DLC 选 .nsp/.xci；prod.keys 选 prod.keys；着色器包选 <title id>.shaders.tar；游戏文件选主页提示缺失的 .nsp/.xci 文件；封面选 .jpg/.png 图片，建议高清宽图。"
+            config.blurb = "先选类型，再选文件。导入完成后重启游戏即生效（封面返回主页即显示，着色器包安装完返回主页即可玩）。存档选 .zip、或单个存档文件（如 MUD64.8，不用先压缩）；金手指选 .zip 或 <build id>.txt；DLC 选 .nsp/.xci/.nsz/.xcz；prod.keys 选 prod.keys；着色器包选 <title id>.shaders.tar；游戏文件选主页提示缺失的 .nsp/.xci/.nsz/.xcz/.nup 文件；封面选 .jpg/.png 图片，建议高清宽图。"
         }
         config.button = "选择文件"
         var kinds: [(String, String)] = [
             ("save", "存档（.zip 或单个存档文件）"),
             ("cheat", "金手指（.zip 或 .txt）"),
-            ("dlc", "DLC（.nsp / .xci）"),
+            ("dlc", "DLC（.nsp / .xci / .nsz / .xcz）"),
             ("keys", "prod.keys"),
             ("shader", "着色器包（.shaders.tar）"),
-            ("container", "游戏文件（.nsp / .xci 容器）"),
+            ("container", "游戏文件（.nsp / .xci / .nsz / .xcz / .nup 容器）"),
             ("cover", "封面（.jpg / .png 图片）"),
         ]
         // Open on the kind the TV button asked for: it is the page's first (preselected) option.
@@ -217,7 +217,7 @@ final class TVLateImportModel: ObservableObject {
             defer { try? fm.removeItem(at: named) }
             return cheatResult(Mods.importFrom(path: named.path, titleId: game.id))
         case "dlc":
-            guard ["nsp", "xci", "nsz", "xcz"].contains(ext) else { return (false, "DLC 请选 .nsp / .xci 文件。") }
+            guard ["nsp", "xci", "nsz", "xcz"].contains(ext) else { return (false, "DLC 请选 .nsp / .xci / .nsz / .xcz 文件。") }
             let named = file.deletingLastPathComponent().appendingPathComponent(filename)
             try? fm.removeItem(at: named)
             guard (try? fm.copyItem(at: file, to: named)) != nil else {
