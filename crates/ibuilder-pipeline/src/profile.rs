@@ -472,7 +472,10 @@ pub fn apply_heap_check(ctx: &Ctx) -> BTreeMap<String, String> {
 /// game that reserves more address space than that gets nothing back and writes through the failure (South Park: The Fractured but Whole: an 8 GB region in its static
 /// constructors, `CRASH sig=11 addr=0x20000ffff`). On iOS 27 an app has ~64 GB in one hole below 2^39: DM_ALIAS_SIZE (hle_svc.c, an engine switch) makes the alias
 /// region up to 48 GB of it, keeping 12 GB beside the block. Addresses only: the memory pool still bounds what is mapped. Not when the block was taken at launch
-/// (DM_AS_AT: its size is fixed) or the switch is set.
+/// (DM_AS_AT: its size is fixed) or the switch is set. On tvOS the host does not expand the alias from DM_ALIAS_SIZE alone (measured 2026-12-17, Mario + Rabbids
+/// Sparks of Hope: DM_ALIAS_SIZE 48 GB set, guest alias still the profile's 4.375 GB, Snowdrop's 3.75 GB pool range plus its 1.06 GB metadata reservation did not
+/// fit and the second reservation returned 0, `CRASH sig=11 addr=0xa000ffff`): the grown alias and reserve are therefore also written into the rendered
+/// `profile.tsv` the host reads and passed as `DM_PROF_MEM_ALIAS` / `DM_PROF_MEM_RESERVE` overrides, keeping the heap/stack/front partition unchanged.
 pub fn set_alias_size(ctx: &Ctx) -> Option<i128> {
     if ctx.env.truthy("DM_AS_AT") || ctx.env.truthy("DM_ALIAS_SIZE") {
         return None;
@@ -489,7 +492,28 @@ pub fn set_alias_size(ctx: &Ctx) -> Option<i128> {
         ctx.log(&format!("alias region: the profile's {:.3} GB ({:.1} GB free in one piece leaves no room for more)", g(alias), g(largest)));
         return None;
     };
+    let grown_reserve = reserve - alias + want;
     ctx.env.set("DM_ALIAS_SIZE", &format!("{want:#x}"));
+    ctx.env.set("DM_PROF_MEM_ALIAS", &format!("{want:#x}"));
+    ctx.env.set("DM_PROF_MEM_RESERVE", &format!("{grown_reserve:#x}"));
+    // The host's partition comes from profile.tsv: grow its alias/reserve rows to match, or a host that does not expand from DM_ALIAS_SIZE (tvOS) keeps the
+    // profile's alias. profile.tsv is rendered again from the game table on a later launch, so this is idempotent per boot.
+    if let Ok(text) = read_text(&profile) {
+        let mut lines: Vec<String> = text.lines().map(String::from).collect();
+        for (name, value) in [("mem_alias", want), ("mem_reserve", grown_reserve)] {
+            for line in lines.iter_mut() {
+                if line.split('\t').next().unwrap_or("").trim() == name && !line.starts_with('#') {
+                    *line = format!("{name}\t{value:#x}");
+                }
+            }
+        }
+        if let Err(e) = write_atomic(&profile, (lines.join("\n") + "\n").as_bytes()) {
+            ctx.log(&format!(
+                "alias region: [RED] could not grow {}: {e}",
+                profile.display()
+            ));
+        }
+    }
     ctx.log(&format!(
         "alias region: {:.0} GB instead of the profile's {:.3} GB (DM_ALIAS_SIZE {want:#x}; {:.1} GB free in one piece): a game that reserves address space as on a Switch gets it",
         g(want),
