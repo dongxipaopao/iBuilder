@@ -1,0 +1,250 @@
+# engine-patches-next only: nvn/vk/gl: a partial colour write mask on a packed float
+# attachment (RG11B10Float / RGB9E5Float) is sanitized at every pipeline build entry
+# instead of aborting the process in Metal validation.
+#
+# WHY: Nintendo Switch Sports Resort v1.1.0 (04008E001F098000) on tvOS entered once,
+# then crashed on every later start in the PSO prewarm tail
+# (warm_task_c -> pso_build -> pso_build_ex -> pso_build_dev -> dva_rps): Metal
+# validation aborted with "writeMask(0x8) is not MTLColorWriteMaskAll or
+# MTLColorWriteMaskNone or MTLColorWriteMaskUnspecialized for render target 0; however,
+# the pixelformat MTLPixelFormatRGB9E5Float for this render target requires ..." (0x8 is
+# MTLColorWriteMaskRed: the guest writes its RGB9E5 target red-only). It is an abort,
+# not an NSError, so the prewarm's log-and-walk-on failure path never ran; footprint was
+# 0.2-0.4 GB, not OOM. The packed float formats share bits between channels (RGB9E5 a
+# shared exponent) and have no alpha, so Metal takes only All/None/Unspecialized masks
+# there; every other renderable format (RGB10A2/BGR10A2 included: no shared bits) takes
+# partial masks and is untouched.
+#
+# WHAT IT CHANGES:
+#   * dm/gfx/nvn/nvn_pso_ds.h: pso_write_mask(format, mask), the one rule. On 92/93 a
+#     mask naming any of R/G/B widens to All (the only writing mask those formats take;
+#     None would drop a colour write the guest asked for), an alpha-only mask narrows to
+#     None (it named no channel the format has; All would invent a colour write the guest
+#     suppressed, e.g. the DLSS alpha pass), All/None/Unspecialized pass through.
+#   * dm/gfx/nvn/nvn_mtl.m: pso_sanitize_attachments() applied at the build entries, not
+#     at call sites: dva_rps/dva_mps (0414's #defines make them dev_rps/dev_mps for every
+#     caller: pso_desc guest pipelines, DrawTexture, the clear triangle, the DLSS alpha
+#     pass, mesh pipelines; before the archive lookup, so the archived descriptor is the
+#     built one), pso_build_ex (Metal 4 whole/base/specialization and the MTLDevice
+#     fallback), and pso_col4 (every Metal 4 copy of a colour attachment, mtk_desc4's
+#     mesh descriptor included). The PSO key/skey keep the guest chmask, so cache and
+#     prewarm-row identity do not move. A build that still fails returns an NSError as
+#     before and the prewarm logs it and walks on (warm_task_c); only the validation
+#     abort is removed. Logged once when a mask is actually changed.
+#   * dm/gfx/vk/hle_vk.m, dm/gfx/gl/hle_gl.m: the same rule at their writeMask setting
+#     points (Vulkan graphics pipelines; GL pipelines and the GL clear quad). Their other
+#     builders (transfer/clear/present) keep the default All mask and need nothing.
+#   * Test: dm/gfx/tests/t_pso_depth_stencil.m: matrix over every renderable format x
+#     every mask 0..16 against the rule (idempotent), SDK constant checks, and real
+#     dev_rps builds of RG11B10Float/RGB9E5Float descriptors with Red/Alpha/R|G/None/All
+#     masks (the unsanitized Red/RGB9E5 descriptor aborts under the debug layer), with a
+#     neighbouring RGBA8 attachment keeping its partial mask.
+# Chain identity unchanged. Not verified on device.
+#
+--- a/dm/gfx/nvn/nvn_pso_ds.h
++++ b/dm/gfx/nvn/nvn_pso_ds.h
+@@ -57,6 +57,26 @@
+     }
+ }
+ 
++// MTLColorWriteMask values (Metal: Alpha 1, Blue 2, Green 4, Red 8, All 15, Unspecialized 16).
++enum { PSO_WMASK_NONE = 0, PSO_WMASK_ALPHA = 1, PSO_WMASK_BLUE = 2, PSO_WMASK_GREEN = 4,
++       PSO_WMASK_RED = 8, PSO_WMASK_ALL = 15, PSO_WMASK_UNSPECIALIZED = 16 };
++
++// The write mask Metal accepts for a colour attachment of this format. The packed float
++// formats RG11B10Float (92) and RGB9E5Float (93) share bits between channels (RGB9E5 a
++// shared exponent) and have no alpha: Metal's validation aborts the whole process (it does
++// not return an NSError) when such an attachment's mask is not All, None or Unspecialized
++// (Nintendo Switch Sports Resort, an RGB9E5 target written red-only, mask 0x8, in the PSO
++// prewarm tail). A mask naming any of R/G/B meant "write colour", so it widens to All (the
++// only writing mask those formats take); an alpha-only mask named no channel the format
++// has, so it narrows to None rather than inventing a colour write the guest suppressed.
++// Every other renderable format (pso_color_valid: RGB10A2/BGR10A2 included, their channels
++// share no bits) keeps its mask, as do All/None/Unspecialized on the packed formats.
++static inline uint32_t pso_write_mask(uint32_t format, uint32_t mask) {
++    if (format != 92 && format != 93) return mask;
++    if (mask == PSO_WMASK_NONE || mask == PSO_WMASK_ALL || mask == PSO_WMASK_UNSPECIALIZED) return mask;
++    return (mask & (PSO_WMASK_RED | PSO_WMASK_GREEN | PSO_WMASK_BLUE)) ? PSO_WMASK_ALL : PSO_WMASK_NONE;
++}
++
+ static inline int pso_formats_valid(const uint32_t cfmt[8], uint32_t depth, uint32_t stencil) {
+     if (!pso_ds_valid(depth, stencil)) return 0;
+     for (int i = 0; i < 8; i++) if (!pso_color_valid(cfmt[i])) return 0;
+--- a/dm/gfx/nvn/nvn_mtl.m
++++ b/dm/gfx/nvn/nvn_mtl.m
+@@ -139,6 +139,30 @@
+     if (!result) { arch_died(error); if (out) *out = error; }
+     plain_compile_end(); return result;
+ }
++// engine-patches-next/0597: every render pipeline descriptor is sanitized here, at the
++// build entries below (dva_rps/dva_mps, which 0414's #defines put in place of
++// dev_rps/dev_mps for every caller in this file, and pso_build_ex for the Metal 4
++// whole/base/specialization routes), never at one call site:
++// a partial write mask on a packed float attachment (RG11B10Float / RGB9E5Float) makes
++// Metal abort the process instead of failing the build, so no caller (the guest pipeline
++// of pso_desc, DrawTexture, the clear triangle, the DLSS alpha pass, mesh pipelines) may
++// hand one over. pso_write_mask (nvn_pso_ds.h) holds the rule; pso_col4 applies it again
++// when a descriptor is copied into a Metal 4 one. Sanitizing before the archive lookup
++// keeps the archived descriptor the one that was built. A build that still fails returns
++// an NSError as before: the prewarm logs it and walks on (warm_task_c), it does not abort.
++static void pso_sanitize_attachments(MTLRenderPipelineColorAttachmentDescriptorArray *atts) {
++    for (int i = 0; i < 8; i++) {
++        MTLRenderPipelineColorAttachmentDescriptor *c = atts[i];
++        MTLColorWriteMask want = (MTLColorWriteMask)pso_write_mask((uint32_t)c.pixelFormat, (uint32_t)c.writeMask);
++        if (want != c.writeMask) {
++            static _Atomic int told;
++            if (!atomic_exchange(&told, 1))
++                MLOG("pipeline colour attachment %d: write mask %#lx on packed float format %lu widened/narrowed to %#lx (Metal accepts only All/None/Unspecialized there)",
++                     i, (unsigned long)c.writeMask, (unsigned long)c.pixelFormat, (unsigned long)want);
++            c.writeMask = want;
++        }
++    }
++}
+ static id missing_pipeline_function(NSString *stage, NSError **out) {
+     if (out) *out = [NSError errorWithDomain:@"nxnative.NVN.Pipeline" code:3
+         userInfo:@{NSLocalizedDescriptionKey: [NSString stringWithFormat:@"missing %@ function", stage]}];
+@@ -628,6 +653,7 @@
+ }
+ static id<MTLRenderPipelineState> dva_rps(MTLRenderPipelineDescriptor *d, NSError **out) {
+     if (!d.vertexFunction) return missing_pipeline_function(@"vertex", out);   // upstream d0824312 (dev_rps's guard): this archive path replaces dev_rps and must keep it
++    pso_sanitize_attachments(d.colorAttachments);   // 0597: before the archive lookup, so the archived descriptor is the built one
+     plain_compile_begin(); NSError *e = nil; id ps = dva_on() ? dva_lookup(0, d) : nil;
+     if (!ps) { ps = [g_dev newRenderPipelineStateWithDescriptor:d error:&e]; if (ps && DVA_ST() == 1) dva_offer(0, d); }
+     return compile_done(ps, e, out);
+@@ -635,6 +661,7 @@
+ static id<MTLRenderPipelineState> dva_mps(MTLMeshRenderPipelineDescriptor *d, NSError **out) {
+     if (!d.meshFunction) return missing_pipeline_function(@"mesh", out);   // upstream d0824312 (dev_mps's guards), as in dva_rps
+     if (!d.fragmentFunction) return missing_pipeline_function(@"mesh fragment", out);
++    pso_sanitize_attachments(d.colorAttachments);   // 0597
+     plain_compile_begin(); NSError *e = nil; id ps = nil; int arch = 0;
+     if (@available(iOS 18.0, macOS 15.0, *)) arch = dva_on();
+     if (arch) ps = dva_lookup(2, d);
+@@ -17619,7 +17646,8 @@
+     g_compact_files = nil;
+ }
+ static void pso_col4(MTL4RenderPipelineColorAttachmentDescriptor *a, MTLRenderPipelineColorAttachmentDescriptor *c) {
+-    a.pixelFormat = c.pixelFormat; a.writeMask = c.writeMask; a.blendingState = c.blendingEnabled ? MTL4BlendStateEnabled : MTL4BlendStateDisabled;
++    a.pixelFormat = c.pixelFormat; a.writeMask = (MTLColorWriteMask)pso_write_mask((uint32_t)c.pixelFormat, (uint32_t)c.writeMask);   // 0597: a Metal 4 copy of an unsanitized descriptor (mtk_desc4) is sanitized here
++    a.blendingState = c.blendingEnabled ? MTL4BlendStateEnabled : MTL4BlendStateDisabled;
+     a.sourceRGBBlendFactor = c.sourceRGBBlendFactor; a.destinationRGBBlendFactor = c.destinationRGBBlendFactor; a.rgbBlendOperation = c.rgbBlendOperation;
+     a.sourceAlphaBlendFactor = c.sourceAlphaBlendFactor; a.destinationAlphaBlendFactor = c.destinationAlphaBlendFactor; a.alphaBlendOperation = c.alphaBlendOperation;
+ }
+@@ -17705,6 +17733,7 @@
+ // The pipeline pso_desc describes: its base (built, from the archive or already made), then specialized with its colour state. Called on several threads.
+ // compile 0: nil on an archive miss (*e untouched), with no MTLDevice fallback. Prewarm compaction may still refresh a found base for serialization.
+ static id<MTLRenderPipelineState> pso_build_ex(MTLRenderPipelineDescriptor *d, int off, NSError **e, int compile) {
++    pso_sanitize_attachments(d.colorAttachments);   // 0597: the Metal 4 whole/base/specialization routes and the MTLDevice fallback all start from this descriptor
+     // Do not send conflicting or non-renderable attachment formats to Metal, which can
+     // abort instead of returning an NSError (also on the MTLDevice fallback and whole MTL4 builds).
+     int bad_slot = -1; uint32_t bad_fmt = 0;
+--- a/dm/gfx/vk/hle_vk.m
++++ b/dm/gfx/vk/hle_vk.m
+@@ -19,6 +19,7 @@
+ #include "../../host/hle.h"
+ #include "../nvn/nvn_mtl.h"
+ #include "../nvn/nvn_dbnd.h"
++#include "../nvn/nvn_pso_ds.h"   // engine-patches-next/0597: pso_write_mask
+ #include "../tex/nvn_bc2astc.h"   // no BC: BC1-3 stored as ASTC 4x4 (bc_store)
+ #include "../tex/nvn_bcdec.h"     // no BC: BC4-7 / 3D decompressed on CPU
+ #import "../nvn/host_msl.h"
+@@ -1733,7 +1734,7 @@
+             ca.pixelFormat = f ? f->pf : MTLPixelFormatInvalid;
+             if (cb && i < cb->attachmentCount) {
+                 const VkPipelineColorBlendAttachmentState *b = &cb->pAttachments[cb->attachmentCount > 1 ? i : 0];
+-                ca.writeMask = write_mask(b->colorWriteMask);
++                ca.writeMask = (MTLColorWriteMask)pso_write_mask((uint32_t)ca.pixelFormat, (uint32_t)write_mask(b->colorWriteMask));   // 0597: packed float targets take only All/None
+                 if (b->blendEnable && f && f->kind == K_COLOR) {
+                     ca.blendingEnabled = YES;
+                     ca.sourceRGBBlendFactor = blend_f(b->srcColorBlendFactor); ca.destinationRGBBlendFactor = blend_f(b->dstColorBlendFactor); ca.rgbBlendOperation = (MTLBlendOperation)b->colorBlendOp;
+--- a/dm/gfx/gl/hle_gl.m
++++ b/dm/gfx/gl/hle_gl.m
+@@ -20,6 +20,7 @@
+ // Environment: DM_GL_LOG=1 logs object creation and the deletion of shaders and programs; DM_GL_CAPTURE=<dir> writes every shader source the game compiles (<key>.vert / <key>.frag, read by gl_shaders.py).
+ #include "../../host/hle.h"
+ #include "../nvn/nvn_mtl.h"
++#include "../nvn/nvn_pso_ds.h"   // engine-patches-next/0597: pso_write_mask
+ #include "../nvn/host_msl.h"
+ #include "gl_aliases.h"
+ #import <Metal/Metal.h>
+@@ -1418,7 +1419,7 @@
+         for (int i = 0; i < NGL_COLORS; i++) if (k->cpf[i]) {
+             MTLRenderPipelineColorAttachmentDescriptor *ca = pd.colorAttachments[i];
+             ca.pixelFormat = (MTLPixelFormat)k->cpf[i];
+-            ca.writeMask = p->fn[1] ? mtl_color_mask(k->mask[i]) : MTLColorWriteMaskNone;
++            ca.writeMask = (MTLColorWriteMask)pso_write_mask((uint32_t)ca.pixelFormat, (uint32_t)(p->fn[1] ? mtl_color_mask(k->mask[i]) : MTLColorWriteMaskNone));   // 0597
+             if (k->blend && !color_is_uint(ca.pixelFormat)) {
+                 ca.blendingEnabled = YES;
+                 ca.sourceRGBBlendFactor = bf_of(bdecode(k->bsrc)); ca.destinationRGBBlendFactor = bf_of(bdecode(k->bdst));
+@@ -1922,7 +1923,7 @@
+             pd.vertexFunction = [g_util newFunctionWithName:@"clr_vs"];
+             pd.fragmentFunction = [g_util newFunctionWithName:pf ? (color_is_uint(pf) ? @"clr_fs_uint" : @"clr_fs") : @"clr_fs_none"];
+             pd.colorAttachments[0].pixelFormat = pf;
+-            pd.colorAttachments[0].writeMask = mtl_color_mask(cmask);
++            pd.colorAttachments[0].writeMask = (MTLColorWriteMask)pso_write_mask((uint32_t)pf, (uint32_t)mtl_color_mask(cmask));   // 0597
+             pd.depthAttachmentPixelFormat = P.dpf; pd.stencilAttachmentPixelFormat = P.spf;
+             NSError *err = nil; pso = [g_dev newRenderPipelineStateWithDescriptor:pd error:&err];
+             if (!pso) { RED1("clear pipeline: %s", err.localizedDescription.UTF8String); return; }
+--- a/dm/gfx/tests/t_pso_depth_stencil.m
++++ b/dm/gfx/tests/t_pso_depth_stencil.m
+@@ -29,6 +29,24 @@
+         pso_key again = k; pso_key_norm(&again, 0);
+         CHECK(again.dfmt == k.dfmt && again.sfmt == k.sfmt, "format normalization is idempotent");
+     }
++    // engine-patches-next/0597: the packed float formats (92 RG11B10Float, 93 RGB9E5Float)
++    // take only All/None/Unspecialized write masks; every other renderable format keeps
++    // its mask. Matrix over all renderable formats x all masks, expected from the rule
++    // alone: packed + any of R/G/B -> All, packed + alpha-only -> None, else unchanged.
++    CHECK(PSO_WMASK_RED == MTLColorWriteMaskRed && PSO_WMASK_GREEN == MTLColorWriteMaskGreen
++          && PSO_WMASK_BLUE == MTLColorWriteMaskBlue && PSO_WMASK_ALPHA == MTLColorWriteMaskAlpha
++          && PSO_WMASK_ALL == MTLColorWriteMaskAll && PSO_WMASK_NONE == MTLColorWriteMaskNone,
++          "write mask constants match the Metal SDK");
++    for (uint32_t fmt = 0; fmt < 128; fmt++) {
++        if (!pso_color_valid(fmt)) continue;
++        for (uint32_t mask = 0; mask <= 16; mask++) {
++            uint32_t want = mask;
++            if ((fmt == 92 || fmt == 93) && mask != 0 && mask != 15 && mask != 16)
++                want = (mask & 0xe) ? 15 : 0;   // R/G/B bits are 8/4/2, alpha is 1
++            CHECK(pso_write_mask(fmt, mask) == want, "packed float write mask sanitized, others kept");
++            CHECK(pso_write_mask(fmt, pso_write_mask(fmt, mask)) == want, "write mask sanitizing is idempotent");
++        }
++    }
+     CHECK(PSO_D16 == MTLPixelFormatDepth16Unorm && PSO_D32 == MTLPixelFormatDepth32Float && PSO_S8 == MTLPixelFormatStencil8
+           && PSO_D32S8 == MTLPixelFormatDepth32Float_Stencil8 && PSO_X32S8 == MTLPixelFormatX32_Stencil8, "serialized constants match the Metal SDK");
+ }
+@@ -397,6 +415,28 @@
+     mtl_tex_release(&ds); mtl_tex_release(&color);
+ }
+ 
++// 0597: a real build through dev_rps (dva_rps after 0414) of the descriptor that aborted
++// Nintendo Switch Sports Resort in the prewarm tail: RGB9E5Float with a red-only mask.
++// Under the debug layer the unsanitized descriptor aborts the process, so reaching the
++// checks at all is half the test; the sanitized mask on the descriptor is the other half.
++static void packed_mask_build(id<MTLLibrary> lib) {
++    const MTLPixelFormat fmts[2] = {MTLPixelFormatRG11B10Float, MTLPixelFormatRGB9E5Float};
++    const MTLColorWriteMask masks[5] = {MTLColorWriteMaskRed, MTLColorWriteMaskAlpha,
++        MTLColorWriteMaskRed | MTLColorWriteMaskGreen, MTLColorWriteMaskNone, MTLColorWriteMaskAll};
++    const MTLColorWriteMask want[5] = {MTLColorWriteMaskAll, MTLColorWriteMaskNone,
++        MTLColorWriteMaskAll, MTLColorWriteMaskNone, MTLColorWriteMaskAll};
++    for (int i = 0; i < 2; i++) for (int j = 0; j < 5; j++) {
++        MTLRenderPipelineDescriptor *d = [MTLRenderPipelineDescriptor new];
++        d.vertexFunction = [lib newFunctionWithName:@"v"]; d.fragmentFunction = [lib newFunctionWithName:@"f"];
++        d.colorAttachments[0].pixelFormat = fmts[i]; d.colorAttachments[0].writeMask = masks[j];
++        d.colorAttachments[1].pixelFormat = MTLPixelFormatRGBA8Unorm; d.colorAttachments[1].writeMask = MTLColorWriteMaskRed;
++        NSError *e = nil; id<MTLRenderPipelineState> ps = dev_rps(d, &e);
++        CHECK(ps != nil, "packed float pipeline with a partial mask builds instead of aborting");
++        CHECK(d.colorAttachments[0].writeMask == want[j], "packed attachment mask sanitized at the build entry");
++        CHECK(d.colorAttachments[1].writeMask == MTLColorWriteMaskRed, "a neighbouring RGBA8 attachment keeps its partial mask");
++    }
++}
++
+ int main(int argc, char **argv) { @autoreleasepool {
+     keys();
+     if (argc == 2 && !strcmp(argv[1], "--keys-only")) { printf("depth/stencil keys: %d checks, %d failed\n", checks, failed); return failed != 0; }
+@@ -415,6 +455,7 @@
+         "vertex float4 v(uint n[[vertex_id]]) { float2 p[3]={float2(-1,-1),float2(3,-1),float2(-1,3)}; return float4(p[n],.75,1); }\n"
+         "fragment float4 f() { return float4(0,0,1,1); }\n" options:nil error:&error];   // no base made from it either, for the stand-in case
+     CHECK(cold != nil, "third synthetic library compiles"); if (!cold) { fprintf(stderr, "%s\n", error.localizedDescription.UTF8String); return 1; }
++    packed_mask_build(lib);
+     NvProg *p = program(lib); draws(p); invalid_descriptors(p); depth_as_color_and_prewarm(p); prediction(fresh); prediction_made_base(lib); prediction_standin(cold, lib); depth_writer_without_depth_attachment();
+     const char *mode = getenv("DM_PSO_MTL4");
+     CHECK((g_comp4 != nil) == (!mode || strcmp(mode, "0") != 0), "requested pipeline compiler path is exercised");
